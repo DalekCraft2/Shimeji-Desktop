@@ -26,6 +26,9 @@ import java.awt.event.*;
 import java.awt.geom.Ellipse2D;
 import java.util.*;
 import java.util.List;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.RunnableFuture;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.ReadWriteLock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
@@ -335,12 +338,22 @@ public class Mascot {
 
                 @Override
                 public void mouseDragged(final MouseEvent e) {
+                    Manager manager = getManager();
+                    if (manager == null) {
+                        return;
+                    }
+
                     Point eventPoint = e.getPoint();
                     manager.enqueueTask(() -> setCursorPosition(eventPoint));
                 }
 
                 @Override
                 public void mouseMoved(final MouseEvent e) {
+                    Manager manager = getManager();
+                    if (manager == null) {
+                        return;
+                    }
+
                     Point eventPoint = e.getPoint();
                     manager.enqueueTask(() -> setCursorPosition(eventPoint));
                 }
@@ -439,6 +452,11 @@ public class Mascot {
      * @see MouseListener#mousePressed(MouseEvent)
      */
     private void mousePressed(final MouseEvent event) {
+        Manager manager = getManager();
+        if (manager == null) {
+            return;
+        }
+
         Point eventPoint = event.getPoint();
         manager.enqueueTask(() -> setCursorPosition(eventPoint));
 
@@ -469,6 +487,11 @@ public class Mascot {
      * @see MouseListener#mousePressed(MouseEvent)
      */
     private void mouseReleased(final MouseEvent event) {
+        Manager manager = getManager();
+        if (manager == null) {
+            return;
+        }
+
         Point eventPoint = event.getPoint();
         manager.enqueueTask(() -> setCursorPosition(eventPoint));
 
@@ -499,6 +522,11 @@ public class Mascot {
      * @param y the y-coordinate at which the popup should be positioned, relative to the window of this {@code Mascot}
      */
     private void showPopup(final int x, final int y) {
+        Manager manager = getManager();
+        if (manager == null) {
+            return;
+        }
+
         final JPopupMenu popup = new JPopupMenu();
         final ResourceBundle languageBundle = Main.getInstance().getLanguageBundle();
 
@@ -519,16 +547,16 @@ public class Mascot {
         });
 
         final JMenuItem callAnotherItem = new JMenuItem(languageBundle.getString("CallAnother"));
-        callAnotherItem.addActionListener(event -> {
+        callAnotherItem.addActionListener(event -> manager.enqueueTask(() -> {
             Main.getInstance().createMascot(imageSet);
-            manager.enqueueTask(() -> SwingUtilities.invokeLater(() -> Main.getInstance().getTrayMenu().refreshPauseText()));
-        });
+            SwingUtilities.invokeLater(() -> Main.getInstance().getTrayMenu().refreshPauseText());
+        }));
 
         final JMenuItem followCursorItem = new JMenuItem(languageBundle.getString("FollowCursor"));
-        followCursorItem.addActionListener(event -> {
+        followCursorItem.addActionListener(event -> manager.enqueueTask(() -> {
             manager.setBehaviorAll(UserBehavior.BEHAVIORNAME_CHASEMOUSE, imageSet);
-            manager.enqueueTask(() -> SwingUtilities.invokeLater(() -> Main.getInstance().getTrayMenu().refreshPauseText()));
-        });
+            SwingUtilities.invokeLater(() -> Main.getInstance().getTrayMenu().refreshPauseText());
+        }));
 
         final JMenuItem restoreWindowsItem = new JMenuItem(languageBundle.getString("RestoreWindows"));
         restoreWindowsItem.addActionListener(event -> manager.enqueueTask(environment::restoreIE));
@@ -546,6 +574,7 @@ public class Mascot {
         setBehaviorMenu.setAutoscrolls(true);
         JMenuItem item;
         JCheckBoxMenuItem toggleItem;
+        // TODO: Access configuration data on Manager thread instead of on EDT
         final Configuration config = Main.getInstance().getConfiguration(imageSet);
         for (final String behaviorName : config.getBehaviorNames()) {
             if (!config.isBehaviorHidden(behaviorName)) {
@@ -575,7 +604,7 @@ public class Mascot {
                 }
                 if (config.isBehaviorToggleable(behaviorName) && !behaviorName.contains("/")) {
                     toggleItem = new JCheckBoxMenuItem(displayName, behaviorEnabled);
-                    toggleItem.addItemListener(e -> Main.getInstance().setMascotBehaviorEnabled(behaviorName, this, e.getStateChange() == ItemEvent.SELECTED));
+                    toggleItem.addItemListener(e -> manager.enqueueTask(() -> Main.getInstance().setMascotBehaviorEnabled(behaviorName, this, e.getStateChange() == ItemEvent.SELECTED)));
                     allowedBehaviorsMenu.add(toggleItem);
                 }
             }
@@ -585,29 +614,38 @@ public class Mascot {
         MenuScroller.setScrollerFor(setBehaviorMenu, 30, 125);
         MenuScroller.setScrollerFor(allowedBehaviorsMenu, 30, 125);
 
-        final JMenuItem pauseItem = new JMenuItem(isPaused() ? languageBundle.getString("ResumeAnimations") : languageBundle.getString("PauseAnimations"));
-        pauseItem.addActionListener(event -> {
+        final JMenuItem pauseItem = new JMenuItem();
+        // Get the value of isPaused() on the Manager thread instead of on the EDT
+        // and set the pause button's text accordingly
+        RunnableFuture<Boolean> future = new FutureTask<>(() -> isPaused());
+        manager.enqueueTask(future);
+        try {
+            pauseItem.setText(future.get() ? languageBundle.getString("ResumeAnimations") : languageBundle.getString("PauseAnimations"));
+        } catch (InterruptedException | ExecutionException e) {
+            throw new RuntimeException(e);
+        }
+        pauseItem.addActionListener(event -> manager.enqueueTask(() -> {
             setPaused(!isPaused());
-            Main.getInstance().getTrayMenu().refreshPauseText();
-        });
+            SwingUtilities.invokeLater(() -> Main.getInstance().getTrayMenu().refreshPauseText());
+        }));
 
         final JMenuItem disposeMenu = new JMenuItem(languageBundle.getString("Dismiss"));
-        disposeMenu.addActionListener(e -> {
+        disposeMenu.addActionListener(e -> manager.enqueueTask(() -> {
             dispose();
-            manager.enqueueTask(() -> SwingUtilities.invokeLater(() -> Main.getInstance().getTrayMenu().refreshPauseText()));
-        });
+            SwingUtilities.invokeLater(() -> Main.getInstance().getTrayMenu().refreshPauseText());
+        }));
 
         final JMenuItem remainOneItem = new JMenuItem(languageBundle.getString("DismissOthers"));
-        remainOneItem.addActionListener(event -> {
+        remainOneItem.addActionListener(event -> manager.enqueueTask(() -> {
             manager.remainOne(imageSet, this);
-            manager.enqueueTask(() -> SwingUtilities.invokeLater(() -> Main.getInstance().getTrayMenu().refreshPauseText()));
-        });
+            SwingUtilities.invokeLater(() -> Main.getInstance().getTrayMenu().refreshPauseText());
+        }));
 
         final JMenuItem remainOnlyOneItem = new JMenuItem(languageBundle.getString("DismissAllOthers"));
-        remainOnlyOneItem.addActionListener(event -> {
+        remainOnlyOneItem.addActionListener(event -> manager.enqueueTask(() -> {
             manager.remainOne(this);
-            manager.enqueueTask(() -> SwingUtilities.invokeLater(() -> Main.getInstance().getTrayMenu().refreshPauseText()));
-        });
+            SwingUtilities.invokeLater(() -> Main.getInstance().getTrayMenu().refreshPauseText());
+        }));
 
         final JMenuItem closeMenu = new JMenuItem(languageBundle.getString("DismissAll"));
         closeMenu.addActionListener(e -> Main.getInstance().exit());
