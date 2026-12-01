@@ -926,18 +926,6 @@ public class Main {
     }
 
     /**
-     * Gets the currently selected image sets that were loaded successfully.
-     * The returned list only includes the image sets that were selected in the image set chooser,
-     * and not their dependencies.
-     *
-     * @return the currently selected image sets that were loaded successfully
-     * @see #setActiveImageSets(Collection)
-     */
-    public List<String> getActiveImageSets() {
-        return activeImageSets;
-    }
-
-    /**
      * Gets the configuration associated with the specified image set.
      *
      * @param imageSet the image set whose associated configuration is to be returned
