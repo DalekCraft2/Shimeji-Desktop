@@ -154,7 +154,8 @@ public class Mascot {
 
     /**
      * Whether this {@code Mascot} is currently animating.
-     * When a {@code Mascot} is not animating, {@link #tick()} and {@link #apply()} will do nothing.
+     * When a {@code Mascot} is not animating, calls to {@link #tick()} will have no effect and
+     * calls to {@link #apply()} will not update the graphics or sound of the {@code Mascot}.
      * This is used to pause this {@code Mascot} whilst its context menu is opened, and to prevent updating this
      * {@code Mascot} after {@link #dispose()} has been called on it.
      *
@@ -166,7 +167,8 @@ public class Mascot {
 
     /**
      * Whether this {@code Mascot} is paused.
-     * When a {@code Mascot} is paused, {@link #tick()} and {@link #apply()} will do nothing.
+     * When a {@code Mascot} is paused, calls to {@link #tick()} will have no effect and
+     * calls to {@link #apply()} will not update the graphics or sound of the {@code Mascot}.
      * This is used by the context menu of this {@code Mascot} and by the program's
      * {@linkplain TrayMenu tray menu} to toggle the paused state of this {@code Mascot}.
      *
@@ -208,6 +210,14 @@ public class Mascot {
      * The debug window that displays information about this {@code Mascot} and its environment.
      */
     protected DebugWindow debugWindow = null;
+
+    /**
+     * Whether the debug window is currently visible.
+     * <p>
+     * This field exists so we can have a thread-safe way to check whether the debug window is
+     * visible without having to access the {@link #debugWindow} field from the Manager thread.
+     */
+    private boolean debugWindowVisible = false;
 
     /**
      * The affordances that are currently being broadcast by this {@code Mascot}.
@@ -266,11 +276,34 @@ public class Mascot {
     /**
      * Whether the window of this {@code Mascot} needs to be repainted.
      * This may be set to {@code true} for various reasons (for instance, if {@link #image} is changed),
-     * and set to {@code false} after {@link #apply()} has been called.
+     * and set to {@code false} after {@link #applyWindow()} has been called.
      *
      * @see #markDirty()
      */
     private boolean needsRepaint = true;
+
+    /**
+     * Whether the {@linkplain #image} of this {@code Mascot} has been changed since
+     * the last call to {@link #applyWindow()}.
+     * <p>
+     * Unlike {@link #needsRepaint}, this is set to {@code true} only when the image is changed.
+     * Any other changes, such as the list of hotspots being modified when debug drawing is enabled,
+     * will not set this to {@code true}.
+     * <p>
+     * This is used in conjunction with {@link #prevAnchor} to determine whether the window of this
+     * {@code Mascot} needs to have its bounds updated.
+     */
+    private boolean imageChanged = true;
+
+    /**
+     * The anchor position that this {@code Mascot} had at the time of the last
+     * call to {@link #applyWindow()}.
+     * <p>
+     * This is compared to the current anchor of this {@code Mascot} and used in conjunction
+     * with {@link #imageChanged} to determine whether the window of this {@code Mascot} needs to
+     * have its bounds updated.
+     */
+    private Point prevAnchor = null;
 
     /**
      * The state of the "Draw Shimeji Bounds" setting as of the last tick.
@@ -292,7 +325,7 @@ public class Mascot {
      * over any other part of the mascot.
      * <br>
      * A value of {@code null} indicates that the cursor does not need to be updated,
-     * and is assigned to this field after {@link #apply()} has been called.
+     * and is assigned to this field after {@link #applyCursor()} has been called.
      */
     private Boolean useHandCursor = false;
 
@@ -565,6 +598,15 @@ public class Mascot {
         debugMenuItem.addActionListener(event -> {
             if (debugWindow == null) {
                 debugWindow = new DebugWindow();
+                debugWindow.addHierarchyListener(e -> {
+                    if ((e.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) != 0) {
+                        boolean isShowing = e.getComponent().isShowing();
+                        manager.enqueueTask(() -> {
+                            debugWindowVisible = isShowing;
+                            applyDebugWindow();
+                        });
+                    }
+                });
             }
             debugWindow.setVisible(true);
         });
@@ -706,10 +748,35 @@ public class Mascot {
     }
 
     /**
-     * Updates the graphics of the window of this {@code Mascot}, and plays a sound if {@link #sound} is not
+     * Updates the Swing components that are used by this {@code Mascot}, and plays a sound if {@link #sound} is not
      * {@code null} and refers to a sound clip that is not already playing.
      */
     public void apply() {
+        applyWindow();
+        applyCursor();
+        applyDebugWindow();
+
+        if (!isAnimating()) {
+            return;
+        }
+
+        // play sound if requested
+        if (Sounds.isEnabled() && sound != null && Sounds.contains(sound)) {
+            Clip clip = Sounds.get(sound);
+            if (!clip.isRunning()) {
+                clip.stop();
+                clip.setMicrosecondPosition(0);
+                clip.start();
+            }
+        }
+    }
+
+    /**
+     * Updates the bounds, image, and visibility of the window of this {@code Mascot}, if necessary.
+     *
+     * @see #apply()
+     */
+    private void applyWindow() {
         boolean drawShimejiBounds = Main.getInstance().getSettings().drawShimejiBounds;
         if (prevDrawShimejiBounds != drawShimejiBounds) {
             // Repaint the mascot if the Draw Shimeji Bounds setting has changed since the last tick
@@ -717,65 +784,36 @@ public class Mascot {
         }
         prevDrawShimejiBounds = drawShimejiBounds;
 
-        if (!isAnimating() && !needsRepaint && useHandCursor == null) {
+        boolean shouldUpdateBounds = imageChanged || !anchor.equals(prevAnchor);
+        if (prevAnchor == null) {
+            prevAnchor = new Point(anchor);
+        } else {
+            prevAnchor.setLocation(anchor);
+        }
+
+        if (!isAnimating() && !needsRepaint && !shouldUpdateBounds) {
             return;
         }
 
         boolean neededRepaint = needsRepaint;
-        Boolean useHandCursor1 = useHandCursor;
+
+        Rectangle bounds;
+        if (shouldUpdateBounds) {
+            // getBounds() always returns a new Rectangle instance, so it's not necessary to wrap the call
+            // in "new Rectangle()" to make sure the returned value doesn't get modified later
+            bounds = getBounds();
+        } else {
+            bounds = null;
+        }
+
+        MascotImage image1 = image;
 
         SwingUtilities.invokeLater(() -> {
-            Rectangle bounds;
-            MascotImage image1;
-
-            String behaviorName = null;
-            int anchorX = 0;
-            int anchorY = 0;
-
-            String activeWindowTitle = null;
-            int activeWindowX = 0;
-            int activeWindowY = 0;
-            int activeWindowWidth = 0;
-            int activeWindowHeight = 0;
-
-            int environmentX = 0;
-            int environmentY = 0;
-            int environmentWidth = 0;
-            int environmentHeight = 0;
-
-            synchronized (this) {
-                // getBounds() always returns a new Rectangle instance, so it's not necessary to wrap the call
-                // in "new Rectangle()" to make sure the returned value doesn't get modified later
-                bounds = getBounds();
-                image1 = image;
-
-                if (debugWindow != null) {
-                    if (behavior instanceof UserBehavior userBehavior) {
-                        behaviorName = userBehavior.getName();
-                    }
-                    anchorX = anchor.x;
-                    anchorY = anchor.y;
-
-                    Area activeWindow = environment.getActiveIE();
-                    activeWindowTitle = environment.getActiveIETitle();
-                    activeWindowX = activeWindow.getLeft();
-                    activeWindowY = activeWindow.getTop();
-                    activeWindowWidth = activeWindow.getWidth();
-                    activeWindowHeight = activeWindow.getHeight();
-
-                    Area workArea = environment.getWorkArea();
-                    environmentX = workArea.getLeft();
-                    environmentY = workArea.getTop();
-                    environmentWidth = workArea.getWidth();
-                    environmentHeight = workArea.getHeight();
-                }
-            }
-
             final Component windowComponent = window.asComponent();
             /* Compare each value individually instead of using windowComponent.getBounds().equals(),
             to avoid heap allocations caused by Component.getBounds() */
-            if (windowComponent.getX() != bounds.x || windowComponent.getY() != bounds.y ||
-                    windowComponent.getWidth() != bounds.width || windowComponent.getHeight() != bounds.height) {
+            if (shouldUpdateBounds && (windowComponent.getX() != bounds.x || windowComponent.getY() != bounds.y ||
+                    windowComponent.getWidth() != bounds.width || windowComponent.getHeight() != bounds.height)) {
                 // Set the bounds of the window to the mascot's bounds
                 windowComponent.setBounds(bounds);
             }
@@ -793,20 +831,70 @@ public class Mascot {
                     windowComponent.setVisible(shouldBeVisible);
                 }
             }
-            if (useHandCursor1 != null) {
-                int newType = useHandCursor1 ? Cursor.HAND_CURSOR : Cursor.DEFAULT_CURSOR;
-                if (windowComponent.getCursor().getType() != newType) {
-                    windowComponent.setCursor(Cursor.getPredefinedCursor(newType));
-                }
+        });
+
+        needsRepaint = false;
+        imageChanged = false;
+    }
+
+    /**
+     * Updates the graphic that is used for the cursor when it is
+     * hovering over the window of this {@code Mascot}, if necessary.
+     *
+     * @see #apply()
+     */
+    private void applyCursor() {
+        if (useHandCursor == null) {
+            return;
+        }
+
+        int newType = useHandCursor ? Cursor.HAND_CURSOR : Cursor.DEFAULT_CURSOR;
+
+        SwingUtilities.invokeLater(() -> {
+            final Component windowComponent = window.asComponent();
+            if (windowComponent.getCursor().getType() != newType) {
+                windowComponent.setCursor(Cursor.getPredefinedCursor(newType));
             }
+        });
 
+        useHandCursor = null;
+    }
+
+    /**
+     * Updates the information that is displayed in the debug window for this {@code Mascot},
+     * if the debug window is currently visible.
+     *
+     * @see #apply()
+     */
+    private void applyDebugWindow() {
+        if (!debugWindowVisible) {
+            return;
+        }
+
+        String behaviorName;
+        if (behavior instanceof UserBehavior userBehavior) {
+            behaviorName = userBehavior.getName().replaceAll("([a-z])(IE)?([A-Z])", "$1 $2 $3").replaceAll(" {2}", " ");
+        } else {
+            behaviorName = "";
+        }
+        int anchorX = anchor.x;
+        int anchorY = anchor.y;
+
+        Area activeWindow = environment.getActiveIE();
+        String activeWindowTitle = environment.getActiveIETitle();
+        int activeWindowX = activeWindow.getLeft();
+        int activeWindowY = activeWindow.getTop();
+        int activeWindowWidth = activeWindow.getWidth();
+        int activeWindowHeight = activeWindow.getHeight();
+
+        Area workArea = environment.getWorkArea();
+        int environmentX = workArea.getLeft();
+        int environmentY = workArea.getTop();
+        int environmentWidth = workArea.getWidth();
+        int environmentHeight = workArea.getHeight();
+
+        SwingUtilities.invokeLater(() -> {
             if (debugWindow != null) {
-                if (behaviorName != null) {
-                    behaviorName = behaviorName.replaceAll("([a-z])(IE)?([A-Z])", "$1 $2 $3").replaceAll(" {2}", " ");
-                } else {
-                    behaviorName = "";
-                }
-
                 // This sets the title of the actual debug window--not the "Window Title" field--to the mascot's ID
                 // Unfortunately, doing this makes it possible to select it as the activeIE because it no longer has an empty name, so I have commented it out
                 // debugWindow.setTitle(toString());
@@ -827,19 +915,6 @@ public class Mascot {
                 debugWindow.setEnvironmentHeight(environmentHeight);
             }
         });
-
-        needsRepaint = false;
-        useHandCursor = null;
-
-        // play sound if requested
-        if (Sounds.isEnabled() && sound != null && Sounds.contains(sound)) {
-            Clip clip = Sounds.get(sound);
-            if (!clip.isRunning()) {
-                clip.stop();
-                clip.setMicrosecondPosition(0);
-                clip.start();
-            }
-        }
     }
 
     /**
@@ -857,6 +932,7 @@ public class Mascot {
         });
 
         animating = false;
+        debugWindowVisible = false;
         // Clear affordances so the mascot is not participating in any interactions, as that can cause an NPE
         affordances.clear();
         if (manager != null) {
@@ -992,6 +1068,7 @@ public class Mascot {
         }
 
         needsRepaint = true;
+        imageChanged = true;
     }
 
     /**
@@ -1124,7 +1201,8 @@ public class Mascot {
 
     /**
      * Gets whether this {@code Mascot} is animating.
-     * When a {@code Mascot} is not animating, {@link #tick()} and {@link #apply()} will do nothing.
+     * When a {@code Mascot} is not animating, calls to {@link #tick()} will have no effect and
+     * calls to {@link #apply()} will not update the graphics or sound of the {@code Mascot}.
      *
      * @return {@code true} if this {@code Mascot} is animating; {@code false} if it is not animating
      * @see #setAnimating(boolean)
@@ -1135,7 +1213,8 @@ public class Mascot {
 
     /**
      * Sets whether this {@code Mascot} is currently animating.
-     * When a {@code Mascot} is not animating, {@link #tick()} and {@link #apply()} will do nothing.
+     * When a {@code Mascot} is not animating, calls to {@link #tick()} will have no effect and
+     * calls to {@link #apply()} will not update the graphics or sound of the {@code Mascot}
      *
      * @param animating {@code true} to mark this {@code Mascot} as animating; {@code false} to mark it
      * as not animating
@@ -1367,7 +1446,8 @@ public class Mascot {
 
     /**
      * Gets whether this {@code Mascot} is paused.
-     * When a {@code Mascot} is paused, {@link #tick()} and {@link #apply()} will do nothing.
+     * When a {@code Mascot} is paused, calls to {@link #tick()} will have no effect and
+     * calls to {@link #apply()} will not update the graphics or sound of the {@code Mascot}.
      *
      * @return {@code true} if this {@code Mascot} is paused; {@code false} if it is unpaused
      * @see #setPaused(boolean)
@@ -1378,7 +1458,8 @@ public class Mascot {
 
     /**
      * Sets whether this {@code Mascot} is paused.
-     * When a {@code Mascot} is paused, {@link #tick()} and {@link #apply()} will do nothing.
+     * When a {@code Mascot} is paused, calls to {@link #tick()} will have no effect and
+     * calls to {@link #apply()} will not update the graphics or sound of the {@code Mascot}.
      *
      * @param paused {@code true} to pause this {@code Mascot}; {@code false} to unpause it
      * @see #isPaused()
