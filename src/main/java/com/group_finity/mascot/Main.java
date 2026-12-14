@@ -123,7 +123,6 @@ public class Main {
      * The currently selected image sets that were loaded successfully.
      * This only includes the image sets that were selected in the image set chooser, and not their dependencies.
      *
-     * @see #getActiveImageSets()
      * @see #setActiveImageSets(Collection)
      */
     private final List<String> activeImageSets = new ArrayList<>();
@@ -769,7 +768,6 @@ public class Main {
      * @param newImageSets all the image sets that should now be active
      * @author LavenderSnek
      * @author Kilkakon (did some tweaks)
-     * @see #getActiveImageSets()
      */
     void setActiveImageSets(Collection<String> newImageSets) {
         if (newImageSets == null || activeImageSets.equals(newImageSets)) {
