@@ -199,7 +199,19 @@ public class Manager {
             // Thread is no longer running
             return;
         }
+        boolean wasEnabled;
+        enabledLock.writeLock().lock();
+        try {
+            wasEnabled = enabled;
+            // Disabling the manager has the side effect of completing any pending tasks that it still has enqueued.
+            // We do this in case there are any tasks that modify the program's settings, because we want all settings
+            // to be up-to-date when we write them to the settings file whilst we are exiting from the program.
+            setEnabled(false);
+        } finally {
+            enabledLock.writeLock().unlock();
+        }
         thread.interrupt();
+        setEnabled(wasEnabled);
     }
 
     /**
