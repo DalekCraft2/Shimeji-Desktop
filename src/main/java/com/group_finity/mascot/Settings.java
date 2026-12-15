@@ -228,6 +228,9 @@ public class Settings {
 
         // Miscellaneous settings
         shimejiEeNameOverride = properties.getProperty("ShimejiEENameOverride", "").trim();
+        // Note that getStringListProperty() trims leading and trailing whitespace from the list entries;
+        // this is especially important for activeImageSets, because the entries in this list represent directory
+        // names, and the Windows file system does not allow leading or trailing whitespace in file/directory names.
         activeImageSets = getStringListProperty(properties, "ActiveShimeji", "/", new ArrayList<>());
         informationDismissed = getStringListProperty(properties, "InformationDismissed", "/", new ArrayList<>());
 
@@ -383,7 +386,9 @@ public class Settings {
      * @return a list of strings parsed from the value with the specified key
      */
     private List<String> getStringListProperty(Properties properties, String key, String separator) {
-        return Arrays.stream(properties.getProperty(key).split(separator)).filter(item -> !item.trim().isEmpty()).collect(Collectors.toList());
+        // Remove all leading/trailing whitespace from the list entries and then remove any entries that are empty
+        return Arrays.stream(properties.getProperty(key).split(separator)).map(String::trim)
+                .filter(item -> !item.isEmpty()).collect(Collectors.toList());
     }
 
     /**
@@ -398,7 +403,9 @@ public class Settings {
      */
     private List<String> getStringListProperty(Properties properties, String key, String separator, List<String> defaultValue) {
         if (properties.containsKey(key)) {
-            return Arrays.stream(properties.getProperty(key).split(separator)).filter(item -> !item.trim().isEmpty()).collect(Collectors.toList());
+            // Remove all leading/trailing whitespace from the list entries and then remove any entries that are empty
+            return Arrays.stream(properties.getProperty(key).split(separator)).map(String::trim)
+                    .filter(item -> !item.isEmpty()).collect(Collectors.toList());
         }
         return defaultValue;
     }

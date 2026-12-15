@@ -221,19 +221,11 @@ public class SettingsWindow extends JDialog implements Localizable {
         }
 
         if (!settings.interactiveWindows.isEmpty()) {
-            for (String item : settings.interactiveWindows) {
-                if (!item.trim().isEmpty()) {
-                    interactiveWindows.add(item);
-                }
-            }
+            interactiveWindows.addAll(settings.interactiveWindows);
             lstInteractiveWindows.setListData(interactiveWindows.toArray(Main.EMPTY_STRING_ARRAY));
         }
         if (!settings.interactiveWindowsBlacklist.isEmpty()) {
-            for (String item : settings.interactiveWindowsBlacklist) {
-                if (!item.trim().isEmpty()) {
-                    interactiveWindowsBlacklist.add(item);
-                }
-            }
+            interactiveWindowsBlacklist.addAll(settings.interactiveWindowsBlacklist);
             lstInteractiveWindowsBlacklist.setListData(interactiveWindowsBlacklist.toArray(Main.EMPTY_STRING_ARRAY));
         }
 
@@ -1133,13 +1125,16 @@ public class SettingsWindow extends JDialog implements Localizable {
 
     private void btnAddInteractiveWindowActionPerformed(ActionEvent evt) {//GEN-FIRST:event_btnAddInteractiveWindowActionPerformed
         String inputValue = JOptionPane.showInputDialog(rootPane, Main.getInstance().getLanguageBundle().getString("InteractiveWindowHintMessage"), Main.getInstance().getLanguageBundle().getString(pnlInteractiveTabs.getSelectedIndex() == 0 ? "AddInteractiveWindow" : "BlacklistInteractiveWindow"), JOptionPane.QUESTION_MESSAGE);
-        if (inputValue != null && !inputValue.trim().isEmpty() && !inputValue.contains("/")) {
-            if (pnlInteractiveTabs.getSelectedIndex() == 0) {
-                interactiveWindows.add(inputValue.trim());
-                lstInteractiveWindows.setListData(interactiveWindows.toArray(Main.EMPTY_STRING_ARRAY));
-            } else {
-                interactiveWindowsBlacklist.add(inputValue.trim());
-                lstInteractiveWindowsBlacklist.setListData(interactiveWindowsBlacklist.toArray(Main.EMPTY_STRING_ARRAY));
+        if (inputValue != null) {
+            String trimmed = inputValue.trim();
+            if (!trimmed.isEmpty() && !trimmed.contains("/")) {
+                if (pnlInteractiveTabs.getSelectedIndex() == 0) {
+                    interactiveWindows.add(trimmed);
+                    lstInteractiveWindows.setListData(interactiveWindows.toArray(Main.EMPTY_STRING_ARRAY));
+                } else {
+                    interactiveWindowsBlacklist.add(trimmed);
+                    lstInteractiveWindowsBlacklist.setListData(interactiveWindowsBlacklist.toArray(Main.EMPTY_STRING_ARRAY));
+                }
             }
         }
     }//GEN-LAST:event_btnAddInteractiveWindowActionPerformed

@@ -315,15 +315,7 @@ public class Main {
 
         // Get the image sets to use
         if (!settings.alwaysShowShimejiChooser && !settings.activeImageSets.isEmpty()) {
-            for (String imageSet : settings.activeImageSets) {
-                String trimmed = imageSet.trim();
-                if (!trimmed.isEmpty()) {
-                    // We use the trimmed string as the name of the image set
-                    // because the Windows file system does not allow whitespace at the
-                    // beginning or end of file/directory names
-                    activeImageSets.add(trimmed);
-                }
-            }
+            activeImageSets.addAll(settings.activeImageSets);
         }
 
         String nameOverride = settings.shimejiEeNameOverride;

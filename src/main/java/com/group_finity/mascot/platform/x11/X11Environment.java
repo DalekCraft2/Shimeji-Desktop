@@ -311,9 +311,7 @@ class X11Environment extends AbstractEnvironment {
             if (blacklist.isEmpty()) {
                 windowTitlesBlacklist = Main.EMPTY_STRING_ARRAY;
             } else {
-                // Filter out empty titles in advance so we don't have to check for them in the for-loop below
-                windowTitlesBlacklist = blacklist.stream().filter(item -> !item.trim().isEmpty())
-                        .toArray(String[]::new);
+                windowTitlesBlacklist = blacklist.toArray(Main.EMPTY_STRING_ARRAY);
             }
         }
         boolean blacklistIsEmpty = windowTitlesBlacklist.length == 0;
@@ -331,9 +329,7 @@ class X11Environment extends AbstractEnvironment {
             if (whitelist.isEmpty()) {
                 windowTitles = Main.EMPTY_STRING_ARRAY;
             } else {
-                // Filter out empty titles in advance so we don't have to check for them in the for-loop below
-                windowTitles = whitelist.stream().filter(item -> !item.trim().isEmpty())
-                        .toArray(String[]::new);
+                windowTitles = whitelist.toArray(Main.EMPTY_STRING_ARRAY);
             }
         }
         boolean whitelistIsEmpty = windowTitles.length == 0;
