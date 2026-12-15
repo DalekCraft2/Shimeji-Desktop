@@ -285,6 +285,8 @@ public class Main {
         try {
             INSTANCE.run();
         } catch (OutOfMemoryError err) {
+            // TODO: Investigate whether this handling of OutOfMemoryError is safe. If we're really out of memory,
+            //  then I doubt we would have the memory required to create and display an error message dialog.
             log.error("Out of memory. There are probably too many "
                     + "Shimeji mascots in the image folder for your computer to handle. "
                     + "Select fewer image sets or move some to the "
@@ -314,17 +316,60 @@ public class Main {
         // Get the image sets to use
         if (!settings.alwaysShowShimejiChooser && !settings.activeImageSets.isEmpty()) {
             for (String imageSet : settings.activeImageSets) {
-                if (!imageSet.trim().isEmpty()) {
-                    activeImageSets.add(imageSet.trim());
+                String trimmed = imageSet.trim();
+                if (!trimmed.isEmpty()) {
+                    // We use the trimmed string as the name of the image set
+                    // because the Windows file system does not allow whitespace at the
+                    // beginning or end of file/directory names
+                    activeImageSets.add(trimmed);
                 }
             }
         }
 
-        // Load mascot configurations
-        loadSelectedConfigurations();
+        String nameOverride = settings.shimejiEeNameOverride;
+        try {
+            SwingUtilities.invokeAndWait(() -> {
+                // Display progress window whilst we load mascot configurations
+                ProgressWindow progressWindow = new ProgressWindow(frame, true);
+                progressWindow.setIndeterminate(true);
+                if (nameOverride.isEmpty()) {
+                    progressWindow.setTitleMessage("ShimejiEE");
+                } else {
+                    progressWindow.setTitle(nameOverride);
+                }
+                progressWindow.setStatusMessage("LoadingImageSets");
+                SwingWorker<Void, Void> worker = new SwingWorker<>() {
+                    @Override
+                    protected Void doInBackground() {
+                        // Load mascot configurations
+                        loadSelectedConfigurations();
+                        return null;
+                    }
 
-        // Create the tray icon
-        SwingUtilities.invokeLater(trayMenu::createTrayIcon);
+                    @Override
+                    protected void done() {
+                        progressWindow.dispose();
+                    }
+                };
+                worker.addPropertyChangeListener(evt -> {
+                    if (evt.getPropertyName().equals("progress")) {
+                        int progress = (Integer) evt.getNewValue();
+                        progressWindow.setProgress(progress);
+                    }
+                });
+                worker.execute();
+                progressWindow.display();
+                // Check whether the worker is done, in case it finished before the progress window was displayed
+                if (worker.isDone()) {
+                    progressWindow.dispose();
+                }
+
+                // Create the tray icon
+                trayMenu.createTrayIcon();
+            });
+        } catch (InterruptedException | InvocationTargetException e) {
+            throw new RuntimeException(e);
+        }
 
         // Initialize the environment
         if (settings.windowedMode) {

@@ -658,6 +658,9 @@ public class TrayMenuPanel extends javax.swing.JPanel implements Localizable {
         Collection<String> result = new ImageSetChooser(Main.getFrame(), true).display();
 
         if (result != null) {
+            ProgressWindow progressWindow = new ProgressWindow(Main.getFrame(), true);
+            progressWindow.setIndeterminate(true);
+            progressWindow.setTitleMessage("ApplyingImageSets");
             /*
              * We're on the Event Dispatch Thread here,
              * so do this on a separate thread to avoid making the UI unresponsive.
@@ -666,21 +669,34 @@ public class TrayMenuPanel extends javax.swing.JPanel implements Localizable {
                 @Override
                 protected Void doInBackground() {
                     Main.getInstance().setActiveImageSets(result);
+                    manager.setEnabled(true);
                     return null;
                 }
 
                 @Override
                 protected void done() {
+                    progressWindow.dispose();
                     if (useSystemTray) {
                         return;
                     }
                     refreshPauseText();
                 }
             };
+            worker.addPropertyChangeListener(evt1 -> {
+                if (evt1.getPropertyName().equals("progress")) {
+                    int progress = (Integer) evt1.getNewValue();
+                    progressWindow.setProgress(progress);
+                }
+            });
             worker.execute();
+            progressWindow.display();
+            // Check whether the worker is done, in case it finished before the progress window was displayed
+            if (worker.isDone()) {
+                progressWindow.dispose();
+            }
+        } else {
+            manager.setEnabled(true);
         }
-
-        manager.setEnabled(true);
     }//GEN-LAST:event_btnChooseShimejiActionPerformed
 
     private void btnSettingsActionPerformed(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_btnSettingsActionPerformed
@@ -739,16 +755,13 @@ public class TrayMenuPanel extends javax.swing.JPanel implements Localizable {
                         (windowedModeChangeFlags & SettingsWindow.RESIZEMODE_CHANGED) != 0);
             }
 
+            ProgressWindow progressWindow = new ProgressWindow(Main.getFrame(), true);
+            progressWindow.setIndeterminate(true);
+            progressWindow.setTitleMessage("ApplyingChanges");
             /*
              * We're on the Event Dispatch Thread here,
              * so do this on a separate thread to avoid making the UI unresponsive.
              */
-            /* FIXME: It's possible to have multiple of this SwingWorker procedure running at once by opening a
-                settings window and changing a setting very shortly after a settings window was already closed,
-                in which case an exception is all but guaranteed to happen somewhere due to concurrent reads and writes
-                from/to the active image set data in Main. It can also happen with the ImageSetChooser SwingWorker.
-                I could solve this by creating a "Loading" dialog that blocks input until the procedure has finished
-                running. */
             SwingWorker<Void, Void> worker = new SwingWorker<>() {
                 @Override
                 protected Void doInBackground() {
@@ -804,11 +817,23 @@ public class TrayMenuPanel extends javax.swing.JPanel implements Localizable {
 
                 @Override
                 protected void done() {
+                    progressWindow.dispose();
                     trayMenu.setMascotOperationsEnabled(true);
                     trayMenu.refreshPauseText();
                 }
             };
+            worker.addPropertyChangeListener(evt1 -> {
+                if (evt1.getPropertyName().equals("progress")) {
+                    int progress = (Integer) evt1.getNewValue();
+                    progressWindow.setProgress(progress);
+                }
+            });
             worker.execute();
+            progressWindow.display();
+            // Check whether the worker is done, in case it finished before the progress window was displayed
+            if (worker.isDone()) {
+                progressWindow.dispose();
+            }
         } else {
             manager.setEnabled(true);
         }
