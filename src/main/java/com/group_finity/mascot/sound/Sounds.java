@@ -116,7 +116,7 @@ public final class Sounds {
         if (FILE_NAME_MAP.get(fileName).isEmpty()) {
             return List.of();
         }
-        return FILE_NAME_MAP.get(fileName).stream().map(SOUNDS::get).collect(Collectors.toList());
+        return FILE_NAME_MAP.get(fileName).stream().map(SOUNDS::get).toList();
     }
 
     /**

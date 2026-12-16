@@ -274,7 +274,7 @@ class MacEnvironment extends AbstractEnvironment {
 
         CFArrayRef cfWindows = new CFArrayRef(axWindowsp.getValue());
 
-        return IntStream.range(0, cfWindows.getCount()).mapToObj(cfWindows::getValueAtIndex).map(AXUIElementRef::new).collect(Collectors.toList());
+        return IntStream.range(0, cfWindows.getCount()).mapToObj(cfWindows::getValueAtIndex).map(AXUIElementRef::new).toList();
     }
 
     /**
