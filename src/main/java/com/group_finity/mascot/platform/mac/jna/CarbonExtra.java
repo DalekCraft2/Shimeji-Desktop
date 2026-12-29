@@ -36,7 +36,8 @@ public interface CarbonExtra extends Library {
      * <p>
      * Indicates a preference that applies only to the current user.
      */
-    CFStringRef kCFPreferencesCurrentUser = new CFStringRef(nl.getGlobalVariableAddress("kCFPreferencesCurrentUser"));
+    // The getPointer(0) call is necessary for some reason. The JVM crashes if the call is removed.
+    CFStringRef kCFPreferencesCurrentUser = new CFStringRef(nl.getGlobalVariableAddress("kCFPreferencesCurrentUser").getPointer(0));
 
     /**
      * <a href="https://developer.apple.com/documentation/corefoundation/kcfpreferencesanyhost">Apple docs: kCFPreferencesAnyHost</a>
@@ -45,7 +46,8 @@ public interface CarbonExtra extends Library {
      * <h4>Discussion</h4>
      * This option is not supported.
      */
-    CFStringRef kCFPreferencesAnyHost = new CFStringRef(nl.getGlobalVariableAddress("kCFPreferencesAnyHost"));
+    // The getPointer(0) call is necessary for some reason. The JVM crashes if the call is removed.
+    CFStringRef kCFPreferencesAnyHost = new CFStringRef(nl.getGlobalVariableAddress("kCFPreferencesAnyHost").getPointer(0));
 
     /**
      * <a href="https://developer.apple.com/documentation/applicationservices/axerror/kaxerrorsuccess">Apple docs: kAXErrorSuccess</a>
