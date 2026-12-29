@@ -114,7 +114,7 @@ class MacEnvironment extends AbstractEnvironment {
     static final CFStringRef kAXChildrenAttribute = CFStringRef.createCFString("AXChildren");
 
     /** The application ID of the dock. */
-    static final CFStringRef kDock = CFStringRef.createCFString("com.apple.Dock");
+    static final CFStringRef kDock = CFStringRef.createCFString("com.apple.dock");
     /** The preference key of the tile size for the dock. */
     static final CFStringRef kTileSize = CFStringRef.createCFString("tilesize");
     /** The preference key of the orientation for the dock. */
