@@ -5,6 +5,7 @@ import com.group_finity.mascot.environment.Environment;
 import com.group_finity.mascot.platform.generic.GenericNativeFactory;
 import com.group_finity.mascot.platform.mac.MacNativeFactory;
 import com.group_finity.mascot.platform.virtual.VirtualNativeFactory;
+import com.group_finity.mascot.platform.wayland.WaylandNativeFactory;
 import com.group_finity.mascot.platform.win.WindowsNativeFactory;
 import com.group_finity.mascot.platform.x11.X11NativeFactory;
 import com.sun.jna.Platform;
@@ -67,8 +68,14 @@ public abstract class NativeFactory {
                 instance = new WindowsNativeFactory();
             } else if (Platform.isMac()) {
                 instance = new MacNativeFactory();
-            } else if (Platform.isX11()) {
-                instance = new X11NativeFactory();
+            } else if (Platform.isLinux()) {
+                // JNA do not have Wayland detection yet, so we have to do that ourselves
+                instance = new WaylandNativeFactory();
+                if (((WaylandNativeFactory) instance).waylandAvailable()) {
+                    return;
+                } else if (Platform.isX11()) {
+                    instance = new X11NativeFactory();
+                }
             } else {
                 instance = new GenericNativeFactory();
             }
