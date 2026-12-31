@@ -23,4 +23,5 @@ module com.group_finity.mascot {
     // Open JNA packages to JNA
     opens com.group_finity.mascot.platform.mac.jna to com.sun.jna;
     opens com.group_finity.mascot.platform.win.jna to com.sun.jna;
+    opens com.group_finity.mascot.platform.wayland.jna to com.sun.jna;
 }
