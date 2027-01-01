@@ -170,6 +170,15 @@ public abstract class AbstractEnvironment implements Environment {
             screenRectLock.readLock().unlock();
         }
 
+        updateCursor();
+    }
+
+    /**
+     * Updates the {@link #cursor} position from the native pointer location.
+     * Subclasses may override this to provide platform-specific pointer
+     * tracking (for example, Wayland compositor pointer events).
+     */
+    protected void updateCursor() {
         PointerInfo info = MouseInfo.getPointerInfo();
         if (info != null) {
             cursor.set(info.getLocation());

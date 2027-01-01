@@ -264,6 +264,42 @@ public class Main {
 
     /**
      * The entry point for the program.
+     * <p>
+     * Supported arguments:
+     * <ul>
+     *   <li>{@code --install-gnome-extension}: install the bundled Shimeji
+     *       GNOME Shell extension into the user's extension directory</li>
+     *   <li>{@code --enable}: used together with
+     *       {@code --install-gnome-extension} to also enable the extension
+     *       via gsettings (no manual step required)</li>
+     * </ul>
+     * If none of these arguments are present, the normal application starts.
+     */
+    public static void main(String[] args) {
+        boolean installGnomeExtension = false;
+        boolean enableGnomeExtension = false;
+        for (String arg : args) {
+            if ("--install-gnome-extension".equals(arg)) {
+                installGnomeExtension = true;
+            } else if ("--enable".equals(arg)) {
+                enableGnomeExtension = true;
+            }
+        }
+        if (installGnomeExtension) {
+            try {
+                com.group_finity.mascot.platform.wayland.gnome.GnomeExtensionInstaller.main(
+                        enableGnomeExtension ? new String[]{"--enable"} : new String[0]);
+            } catch (Throwable t) {
+                log.error("Failed to install GNOME Shell extension", t);
+                System.exit(1);
+            }
+            return;
+        }
+        main();
+    }
+
+    /**
+     * The internal entry point that starts the application.
      */
     static void main() {
         try {

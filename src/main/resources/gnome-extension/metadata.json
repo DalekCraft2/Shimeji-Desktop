@@ -1,0 +1,7 @@
+{
+  "uuid": "shimeji-overlay@group-finity",
+  "name": "Shimeji Overlay",
+  "description": "Positions Shimeji's Wayland pet surfaces on GNOME.",
+  "shell-version": ["50"],
+  "version": 1
+}
