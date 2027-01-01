@@ -23,6 +23,9 @@ public interface GLibLib extends Library {
         int invoke(Pointer data);
     }
 
+    /** Trivial GLib call used to force library initialization before D-Bus calls. */
+    String g_get_user_name();
+
     Pointer g_variant_parse(Pointer type, String text, Pointer limit, Pointer end,
             PointerByReference error);
 

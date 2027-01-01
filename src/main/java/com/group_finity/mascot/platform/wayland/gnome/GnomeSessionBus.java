@@ -42,6 +42,13 @@ public final class GnomeSessionBus implements AutoCloseable {
      * @throws IllegalStateException if the session bus is unavailable
      */
     public static GnomeSessionBus connect() {
+        // Force GLib initialization before calling g_bus_get_sync. Calling
+        // g_bus_get_sync before GLib is fully initialized (e.g. during Java
+        // static class initialization) causes a GLib assertion failure.
+        try {
+            glib.g_get_user_name();
+        } catch (Throwable ignored) {
+        }
         return new GnomeSessionBus();
     }
 
