@@ -1,7 +1,8 @@
-package com.group_finity.mascot.platform.wayland.protocol;
+package com.group_finity.mascot.platform.wayland.xdg;
 
 import com.group_finity.mascot.platform.wayland.jna.WaylandCaller;
 import com.group_finity.mascot.platform.wayland.jna.WaylandLib;
+import com.group_finity.mascot.platform.wayland.protocol.WaylandConstants;
 import com.sun.jna.Callback;
 import com.sun.jna.CallbackReference;
 import com.sun.jna.Memory;

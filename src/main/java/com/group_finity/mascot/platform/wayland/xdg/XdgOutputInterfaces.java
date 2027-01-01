@@ -1,4 +1,4 @@
-package com.group_finity.mascot.platform.wayland.protocol;
+package com.group_finity.mascot.platform.wayland.xdg;
 
 import com.group_finity.mascot.platform.wayland.jna.WaylandLib;
 import com.sun.jna.Memory;

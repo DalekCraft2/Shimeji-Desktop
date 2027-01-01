@@ -1,4 +1,4 @@
-package com.group_finity.mascot.platform.wayland.gnome;
+package com.group_finity.mascot.platform.wayland.xdg;
 
 import com.group_finity.mascot.platform.wayland.jna.GioLib;
 import com.group_finity.mascot.platform.wayland.jna.GLibLib;
@@ -10,14 +10,13 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * A narrow GIO session D-Bus client used by the GNOME Shell integration.
+ * A narrow GIO session D-Bus client for XDG portals, GNOME Shell integration,
+ * and shared Linux desktop services.
  * <p>
  * Provides synchronous method calls, signal subscriptions, name-owner
- * watching, and GVariant reading. This is a standalone replacement for
- * NeuroPet's {@code com.group_finity.mascot.linux.SessionBus} that does not
- * depend on GTK.
+ * watching, and GVariant reading without depending on GTK.
  */
-public final class GnomeSessionBus implements AutoCloseable {
+public final class SessionBus implements AutoCloseable {
     private static final String BUS = "org.freedesktop.DBus";
     private static final String BUS_PATH = "/org/freedesktop/DBus";
 
@@ -27,7 +26,7 @@ public final class GnomeSessionBus implements AutoCloseable {
     private final Pointer connection;
     private final List<Subscription> subscriptions = new ArrayList<>();
 
-    private GnomeSessionBus() {
+    private SessionBus() {
         PointerByReference error = new PointerByReference();
         connection = gio.g_bus_get_sync(GioLib.G_BUS_TYPE_SESSION, null, error);
         if (connection == null) {
@@ -41,7 +40,7 @@ public final class GnomeSessionBus implements AutoCloseable {
      * @return a new session bus connection
      * @throws IllegalStateException if the session bus is unavailable
      */
-    public static GnomeSessionBus connect() {
+    public static SessionBus connect() {
         // Force GLib initialization before calling g_bus_get_sync. Calling
         // g_bus_get_sync before GLib is fully initialized (e.g. during Java
         // static class initialization) causes a GLib assertion failure.
@@ -49,7 +48,7 @@ public final class GnomeSessionBus implements AutoCloseable {
             glib.g_get_user_name();
         } catch (Throwable ignored) {
         }
-        return new GnomeSessionBus();
+        return new SessionBus();
     }
 
     /**

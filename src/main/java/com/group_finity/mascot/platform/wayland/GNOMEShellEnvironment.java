@@ -16,7 +16,7 @@ import com.group_finity.mascot.platform.wayland.protocol.WaylandPointer;
 import com.group_finity.mascot.platform.wayland.protocol.WaylandSeat;
 import com.group_finity.mascot.platform.wayland.protocol.WaylandShm;
 import com.group_finity.mascot.platform.wayland.protocol.WaylandSubcompositor;
-import com.group_finity.mascot.platform.wayland.protocol.WaylandXdgWmBase;
+import com.group_finity.mascot.platform.wayland.xdg.WaylandXdgWmBase;
 import com.sun.jna.Pointer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

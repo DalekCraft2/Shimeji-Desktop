@@ -13,8 +13,8 @@ import java.util.Collections;
  * Minimal JNA bindings for GIO ({@code libgio-2.0}), used for session D-Bus
  * calls and signal subscriptions.
  * <p>
- * Only the functions needed by {@linkplain com.group_finity.mascot.platform.wayland.gnome.GnomeSessionBus
- * GnomeSessionBus} are declared.
+ * Only the functions needed by {@linkplain com.group_finity.mascot.platform.wayland.xdg.SessionBus
+ * SessionBus} are declared.
  */
 public interface GioLib extends Library {
     GioLib INSTANCE = Native.load("gio-2.0", GioLib.class, Collections.singletonMap(

@@ -2,6 +2,7 @@ package com.group_finity.mascot.platform.wayland.protocol;
 
 import com.group_finity.mascot.platform.wayland.jna.WaylandCaller;
 import com.group_finity.mascot.platform.wayland.jna.WaylandLib;
+import com.group_finity.mascot.platform.wayland.xdg.XdgOutputInterfaces;
 import com.sun.jna.Callback;
 import com.sun.jna.CallbackReference;
 import com.sun.jna.Memory;

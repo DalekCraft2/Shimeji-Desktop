@@ -1,7 +1,7 @@
 package com.group_finity.mascot.platform.wayland.gnome;
 
-import com.group_finity.mascot.platform.wayland.jna.GioLib;
 import com.group_finity.mascot.platform.wayland.jna.GLibLib;
+import com.group_finity.mascot.platform.wayland.xdg.SessionBus;
 import com.sun.jna.Pointer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -45,7 +45,7 @@ public final class GnomeOverlayClient implements AutoCloseable {
     public static final String SERVICE = "org.shimeji.GnomeOverlay";
     public static final String PATH = "/org/shimeji/GnomeOverlay";
 
-    private final GnomeSessionBus bus;
+    private final SessionBus bus;
     private final List<ControlsListener> controlsListeners = new CopyOnWriteArrayList<>();
     private final List<MenuEscapeListener> escapeListeners = new CopyOnWriteArrayList<>();
     private final List<WorkAreaListener> workAreaListeners = new CopyOnWriteArrayList<>();
@@ -54,7 +54,7 @@ public final class GnomeOverlayClient implements AutoCloseable {
     private volatile boolean closed = false;
     private Thread mainLoopThread;
 
-    private GnomeOverlayClient(GnomeSessionBus bus) {
+    private GnomeOverlayClient(SessionBus bus) {
         this.bus = bus;
     }
 
@@ -65,7 +65,7 @@ public final class GnomeOverlayClient implements AutoCloseable {
      */
     public static GnomeOverlayClient connect() {
         try {
-            GnomeSessionBus bus = GnomeSessionBus.connect();
+            SessionBus bus = SessionBus.connect();
             String owner = bus.owner(SERVICE);
             if (owner == null || owner.isEmpty()) {
                 bus.close();
@@ -143,8 +143,8 @@ public final class GnomeOverlayClient implements AutoCloseable {
         if (!isAvailable()) {
             throw new IllegalStateException("GNOME extension service not available");
         }
-        try (GnomeSessionBus.Variant reply = bus.call(SERVICE, PATH, SERVICE, "Register",
-                "(" + GnomeSessionBus.quote(title) + ", " + x + ", " + y + ", " + width + ", " + height + ")",
+        try (SessionBus.Variant reply = bus.call(SERVICE, PATH, SERVICE, "Register",
+                "(" + SessionBus.quote(title) + ", " + x + ", " + y + ", " + width + ", " + height + ")",
                 2000)) {
             Rectangle work = new Rectangle(reply.intAt(0), reply.intAt(1), reply.intAt(2), reply.intAt(3));
             registeredOverlays.put(title, work);
@@ -163,7 +163,7 @@ public final class GnomeOverlayClient implements AutoCloseable {
         }
         try {
             bus.call(SERVICE, PATH, SERVICE, "Unregister",
-                    "(" + GnomeSessionBus.quote(title) + ",)", 2000);
+                    "(" + SessionBus.quote(title) + ",)", 2000);
         } catch (Throwable t) {
             log.warn("Failed to unregister overlay {}", title, t);
         } finally {
@@ -185,7 +185,7 @@ public final class GnomeOverlayClient implements AutoCloseable {
         }
         try {
             bus.call(SERVICE, PATH, SERVICE, "SetKeyboard",
-                    "(" + GnomeSessionBus.quote(title) + ", " + enabled + ")", 2000);
+                    "(" + SessionBus.quote(title) + ", " + enabled + ")", 2000);
         } catch (Throwable t) {
             log.warn("Failed to set keyboard mode for {}", title, t);
         }
@@ -209,11 +209,11 @@ public final class GnomeOverlayClient implements AutoCloseable {
                             }
                             break;
                         case "WorkArea":
-                            try (GnomeSessionBus.Variant name = GnomeSessionBus.Variant.child(args, 0);
-                                 GnomeSessionBus.Variant vx = GnomeSessionBus.Variant.child(args, 1);
-                                 GnomeSessionBus.Variant vy = GnomeSessionBus.Variant.child(args, 2);
-                                 GnomeSessionBus.Variant vw = GnomeSessionBus.Variant.child(args, 3);
-                                 GnomeSessionBus.Variant vh = GnomeSessionBus.Variant.child(args, 4)) {
+                            try (SessionBus.Variant name = SessionBus.Variant.child(args, 0);
+                                 SessionBus.Variant vx = SessionBus.Variant.child(args, 1);
+                                 SessionBus.Variant vy = SessionBus.Variant.child(args, 2);
+                                 SessionBus.Variant vw = SessionBus.Variant.child(args, 3);
+                                 SessionBus.Variant vh = SessionBus.Variant.child(args, 4)) {
                                 String title = name.string();
                                 Rectangle area = new Rectangle(
                                         vx.integer(), vy.integer(), vw.integer(), vh.integer());
