@@ -57,10 +57,21 @@ public class WaylandNativeFactory extends NativeFactory {
     private boolean waylandAvailable = false;
 
     /**
-     * Whether GNOME Shell was detected ({@code xdg_wm_base} + {@code wl_subcompositor}
-     * present) but the Shimeji Overlay extension D-Bus service is not available.
-     * Set during construction so {@link Main} can inform the user before falling
-     * back to X11.
+     * Whether GNOME Shell protocol was detected ({@code xdg_wm_base} + {@code wl_subcompositor}
+     * present). The D-Bus extension probe is deferred to {@link #waylandAvailable()} to avoid
+     * calling GLib during Java static class initialization.
+     */
+    private boolean gnomeShellProtocolAvailable = false;
+
+    /**
+     * Whether the D-Bus extension probe has been attempted. Ensures we only probe once.
+     */
+    private boolean gnomeProbeAttempted = false;
+
+    /**
+     * Whether GNOME Shell was detected but the Shimeji Overlay extension D-Bus service
+     * is not available. Set during {@link #waylandAvailable()} so {@link Main} can inform
+     * the user before falling back to X11.
      */
     private static volatile boolean gnomeShellDetectedButExtensionMissing = false;
 
@@ -70,6 +81,18 @@ public class WaylandNativeFactory extends NativeFactory {
      * @see #getEnvironment()
      */
     private Environment environment = null;
+
+    // Wayland resources retained for lazy GNOME backend initialization in probeGnomeExtension()
+    private WaylandLib lib;
+    private WaylandLibc libc;
+    private WaylandCaller caller;
+    private Pointer display;
+    private WaylandCompositor compositor;
+    private WaylandShm shm;
+    private WaylandSeat seat;
+    private WaylandSubcompositor subcompositor;
+    private WaylandXdgWmBase wmBase;
+    private List<WaylandOutput> outputs;
 
     /**
      * Constructor: Attempt to open a Wayland connection, discover and bind the required
@@ -82,21 +105,20 @@ public class WaylandNativeFactory extends NativeFactory {
             return;
         }
 
-        WaylandLib lib = WaylandLib.INSTANCE;
-        WaylandLibc libc = WaylandLibc.INSTANCE;
-        WaylandCaller caller = new WaylandCaller(lib, 8);
-        Pointer display = null;
+        lib = WaylandLib.INSTANCE;
+        libc = WaylandLibc.INSTANCE;
+        caller = new WaylandCaller(lib, 8);
+        display = null;
         WaylandRegistryListener listener = null;
-        WaylandCompositor compositor = null;
-        WaylandShm shm = null;
+        compositor = null;
+        shm = null;
         WaylandLayerShell shell = null;
-        WaylandSeat seat = null;
+        seat = null;
         Pointer xdgOutputManager = null;
         int xdgOutputManagerVersion = 0;
-        List<WaylandOutput> outputs = new ArrayList<>();
-        WaylandSubcompositor subcompositor = null;
-        WaylandXdgWmBase wmBase = null;
-        GnomeOverlayClient dbus = null;
+        outputs = new ArrayList<>();
+        subcompositor = null;
+        wmBase = null;
 
         try {
             log.info("WaylandNativeFactory: connecting to Wayland display {}...",
@@ -280,24 +302,11 @@ public class WaylandNativeFactory extends NativeFactory {
             listener.stop();
             lib.wl_proxy_destroy(registryProxy);
 
-            // Probe for the GNOME extension D-Bus service (only if xdg-shell is available).
-            if (wmBase != null && subcompositor != null) {
-                // xdg_wm_base + wl_subcompositor indicates a GNOME Shell (or compatible)
-                // compositor. If the extension service is absent, tell the user to install it.
-                dbus = GnomeOverlayClient.connect();
-                if (dbus == null) {
-                    gnomeShellDetectedButExtensionMissing = true;
-                    log.warn("WaylandNativeFactory: GNOME Shell detected (xdg_wm_base + " +
-                            "wl_subcompositor present) but the Shimeji Overlay extension " +
-                            "D-Bus service ({}) is not available. Install the extension " +
-                            "(shimeji-overlay@group-finity) and enable it in GNOME Extensions, " +
-                            "then restart the session. Falling back to X11.",
-                            GnomeOverlayClient.SERVICE);
-                } else {
-                    log.info("WaylandNativeFactory: GNOME extension service found");
-                    gnomeShellDetectedButExtensionMissing = false;
-                }
-            }
+            // Record whether GNOME Shell protocol is available (xdg_wm_base +
+            // wl_subcompositor). The D-Bus extension probe is deferred to
+            // waylandAvailable() to avoid calling GLib during Java static
+            // class initialization.
+            gnomeShellProtocolAvailable = wmBase != null && subcompositor != null;
 
             // Prefer layer-shell when available (works on most compositors).
             if (shell != null) {
@@ -308,20 +317,14 @@ public class WaylandNativeFactory extends NativeFactory {
                 waylandAvailable = true;
                 log.info("WaylandNativeFactory: Wayland layer-shell backend initialized successfully");
             }
-            // GNOME Shell backend: requires xdg_wm_base + wl_subcompositor + D-Bus service
-            else if (wmBase != null && subcompositor != null && dbus != null) {
-                GNOMEShellEnvironment env = new GNOMEShellEnvironment(
-                        lib, libc, caller, display, compositor, shm, seat, subcompositor,
-                        wmBase, outputs, dbus);
-                env.init();
-                environment = env;
+            // GNOME Shell backend: requires xdg_wm_base + wl_subcompositor.
+            // D-Bus extension probe is deferred to waylandAvailable().
+            else if (gnomeShellProtocolAvailable) {
                 waylandAvailable = true;
-                log.info("WaylandNativeFactory: GNOME Shell backend initialized successfully");
+                log.info("WaylandNativeFactory: GNOME Shell protocol available; " +
+                        "D-Bus extension probe deferred to waylandAvailable()");
             } else {
                 log.warn("WaylandNativeFactory: neither layer-shell nor GNOME backend available");
-                if (dbus != null) {
-                    dbus.close();
-                }
                 lib.wl_display_disconnect(display);
                 return;
             }
@@ -329,12 +332,6 @@ public class WaylandNativeFactory extends NativeFactory {
             log.info("WaylandNativeFactory: Wayland initialized successfully");
         } catch (Throwable t) {
             log.error("WaylandNativeFactory: fatal error during initialization", t);
-            if (dbus != null) {
-                try {
-                    dbus.close();
-                } catch (Throwable ignored) {
-                }
-            }
             if (display != null) {
                 try {
                     lib.wl_display_disconnect(display);
@@ -373,15 +370,73 @@ public class WaylandNativeFactory extends NativeFactory {
 
     /**
      * Whether Wayland is available on this system.
+     * <p>
+     * If the GNOME Shell protocol is available but the D-Bus extension probe
+     * has not yet been attempted, performs the probe now (deferred from the
+     * constructor to avoid calling GLib during Java static class
+     * initialization). If the extension service is unavailable, falls back to
+     * {@code false} so {@link NativeFactory} can select X11 instead.
      *
-     * @return {@code true} if a Wayland connection and required globals were established
+     * @return {@code true} if a Wayland backend is available
      */
     public boolean waylandAvailable() {
+        if (gnomeShellProtocolAvailable && !gnomeProbeAttempted) {
+            gnomeProbeAttempted = true;
+            probeGnomeExtension();
+        }
         return waylandAvailable;
+    }
+
+    /**
+     * Probes for the Shimeji Overlay extension D-Bus service and, if found,
+     * initializes the GNOME Shell environment. If the service is absent, sets
+     * {@code waylandAvailable} to {@code false} and logs guidance for the user.
+     */
+    private void probeGnomeExtension() {
+        if (!gnomeShellProtocolAvailable) {
+            return;
+        }
+        GnomeOverlayClient localDbus = null;
+        try {
+            localDbus = GnomeOverlayClient.connect();
+            if (localDbus == null) {
+                gnomeShellDetectedButExtensionMissing = true;
+                log.warn("WaylandNativeFactory: GNOME Shell detected (xdg_wm_base + " +
+                        "wl_subcompositor present) but the Shimeji Overlay extension " +
+                        "D-Bus service ({}) is not available. Install the extension " +
+                        "(shimeji-overlay@group-finity) and enable it in GNOME Extensions, " +
+                        "then restart the session. Falling back to X11.",
+                        GnomeOverlayClient.SERVICE);
+                waylandAvailable = false;
+                return;
+            }
+            log.info("WaylandNativeFactory: GNOME extension service found");
+            gnomeShellDetectedButExtensionMissing = false;
+
+            GNOMEShellEnvironment env = new GNOMEShellEnvironment(
+                    lib, libc, caller, display, compositor, shm, seat, subcompositor,
+                    wmBase, outputs, localDbus);
+            env.init();
+            environment = env;
+            waylandAvailable = true;
+            log.info("WaylandNativeFactory: GNOME Shell backend initialized successfully");
+        } catch (Throwable t) {
+            log.error("WaylandNativeFactory: GNOME backend initialization failed", t);
+            if (localDbus != null) {
+                try {
+                    localDbus.close();
+                } catch (Throwable ignored) {
+                }
+            }
+            waylandAvailable = false;
+        }
     }
 
     @Override
     public Environment getEnvironment() {
+        if (gnomeShellProtocolAvailable && environment == null && !gnomeProbeAttempted) {
+            probeGnomeExtension();
+        }
         return environment;
     }
 
@@ -398,6 +453,9 @@ public class WaylandNativeFactory extends NativeFactory {
 
     @Override
     public TranslucentWindow newTranslucentWindow() {
+        if (gnomeShellProtocolAvailable && environment == null && !gnomeProbeAttempted) {
+            probeGnomeExtension();
+        }
         if (!waylandAvailable || environment == null) {
             log.warn("WaylandNativeFactory: newTranslucentWindow called but Wayland is not available");
             return null;
