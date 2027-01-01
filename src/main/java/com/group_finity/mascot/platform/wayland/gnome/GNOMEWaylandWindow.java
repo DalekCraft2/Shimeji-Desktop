@@ -8,16 +8,10 @@ import com.group_finity.mascot.platform.wayland.jna.WaylandLib;
 import com.group_finity.mascot.platform.wayland.jna.WaylandLibc;
 import com.group_finity.mascot.platform.wayland.protocol.WaylandBuffer;
 import com.group_finity.mascot.platform.wayland.protocol.WaylandCompositor;
-import com.group_finity.mascot.platform.wayland.protocol.WaylandConstants;
 import com.group_finity.mascot.platform.wayland.protocol.WaylandRegion;
 import com.group_finity.mascot.platform.wayland.protocol.WaylandShm;
-import com.group_finity.mascot.platform.wayland.protocol.WaylandSubcompositor;
 import com.group_finity.mascot.platform.wayland.protocol.WaylandSubsurface;
 import com.group_finity.mascot.platform.wayland.protocol.WaylandSurface;
-import com.sun.jna.Callback;
-import com.sun.jna.CallbackReference;
-import com.sun.jna.Memory;
-import com.sun.jna.Native;
 import com.sun.jna.Pointer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -34,12 +28,16 @@ import javax.swing.SwingUtilities;
  * Backed by a child {@code wl_surface} and {@code wl_subsurface} on a
  * {@link GNOMEOverlayHost}. Renders via shared memory and routes native
  * pointer events through {@link #input}.
+ * <p>
+ * Child surfaces are synchronized subsurfaces: their commits only take effect
+ * when the host/parent surface commits, so every geometry, input-region, and
+ * buffer change here is followed by a parent commit.
  */
 public class GNOMEWaylandWindow extends JComponent implements TranslucentWindow {
     private static final long serialVersionUID = 1L;
     private static final Logger log = LoggerFactory.getLogger(GNOMEWaylandWindow.class);
 
-    private final GNOMEOverlayHost host;
+    private GNOMEOverlayHost host;
     private final WaylandLib lib;
     private final WaylandLibc libc;
     private final WaylandCaller caller;
@@ -48,12 +46,15 @@ public class GNOMEWaylandWindow extends JComponent implements TranslucentWindow 
 
     private final Pointer surface;
     private final WaylandSurface waylandSurface;
-    private final WaylandSubsurface subsurface;
+    private WaylandSubsurface subsurface;
     private final WaylandRenderer renderer;
 
     private final int id;
 
     private volatile BufferedImage pendingImage;
+    private BufferedImage lastInputImage;
+    private int lastInputWidth = -1;
+    private int lastInputHeight = -1;
     private int x;
     private int y;
     private int width;
@@ -78,20 +79,28 @@ public class GNOMEWaylandWindow extends JComponent implements TranslucentWindow 
         }
         this.surface = surfaceProxy;
         this.waylandSurface = new WaylandSurface(lib, caller, surfaceProxy);
-
-        WaylandSubcompositor subcompositor = host.getSubcompositor();
-        Pointer subsurfaceProxy = subcompositor.getSubsurface(surfaceProxy, host.getSurface());
-        if (subsurfaceProxy == null) {
-            throw new IllegalStateException("wl_subcompositor.get_subsurface returned null");
-        }
-        this.subsurface = new WaylandSubsurface(lib, caller, subsurfaceProxy);
+        this.subsurface = createSubsurface(host);
 
         this.renderer = new WaylandRenderer(lib, libc, caller, shm, waylandSurface);
+        setEmptyInputRegion();
+
+        x = 0;
+        y = 0;
+        this.width = width;
+        this.height = height;
+        super.setBounds(0, 0, width, height);
 
         setFocusable(false);
         setOpaque(false);
+    }
 
-        setBounds(0, 0, width, height);
+    private WaylandSubsurface createSubsurface(GNOMEOverlayHost parentHost) {
+        Pointer subsurfaceProxy = parentHost.getSubcompositor()
+                .getSubsurface(surface, parentHost.getSurface());
+        if (subsurfaceProxy == null) {
+            throw new IllegalStateException("wl_subcompositor.get_subsurface returned null");
+        }
+        return new WaylandSubsurface(lib, caller, subsurfaceProxy);
     }
 
     public WaylandLib getLib() {
@@ -118,6 +127,13 @@ public class GNOMEWaylandWindow extends JComponent implements TranslucentWindow 
     }
 
     /**
+     * Returns the host this mascot is currently attached to.
+     */
+    public GNOMEOverlayHost getHost() {
+        return host;
+    }
+
+    /**
      * Sets the environment reference so that {@link #setBounds} can trigger
      * host reassignment when the mascot crosses outputs.
      */
@@ -126,31 +142,48 @@ public class GNOMEWaylandWindow extends JComponent implements TranslucentWindow 
     }
 
     /**
-     * Positions this mascot on the host at the given coordinates (relative to
-     * the host surface origin).
+     * Re-parents this mascot's subsurface onto a different host. Used when a
+     * mascot crosses output boundaries.
      */
-    public void setPosition(int x, int y) {
-        if (disposed) {
+    public synchronized void setHost(GNOMEOverlayHost newHost) {
+        if (disposed || newHost == null || newHost == host) {
             return;
         }
-        this.x = x;
-        this.y = y;
-        subsurface.setPosition(x, y);
-        waylandSurface.commit(); // commit parent so subsurface position applies
+        if (subsurface != null) {
+            subsurface.destroy();
+            subsurface = null;
+        }
+        host = newHost;
+        subsurface = createSubsurface(newHost);
+        applyGeometry(pendingImage != null);
     }
 
     /**
-     * Returns the current x position relative to the host.
+     * Returns the current x position relative to the host's work area.
      */
     public int getHostX() {
-        return x;
+        Rectangle origin = host.getWorkArea();
+        return x - origin.x;
     }
 
     /**
-     * Returns the current y position relative to the host.
+     * Returns the current y position relative to the host's work area.
      */
     public int getHostY() {
-        return y;
+        Rectangle origin = host.getWorkArea();
+        return y - origin.y;
+    }
+
+    /**
+     * Updates the subsurface position when the host's work area origin changes.
+     */
+    public synchronized void repositionForHostWorkArea() {
+        if (disposed || subsurface == null || width <= 0 || height <= 0) {
+            return;
+        }
+        Rectangle origin = host.getWorkArea();
+        subsurface.setPosition(x - origin.x, y - origin.y);
+        host.commitHost();
     }
 
     @Override
@@ -178,14 +211,10 @@ public class GNOMEWaylandWindow extends JComponent implements TranslucentWindow 
         if (disposed || !visible) {
             return;
         }
-        if (width <= 0 || height <= 0) {
+        if (width <= 0 || height <= 0 || pendingImage == null) {
             return;
         }
-        if (pendingImage != null) {
-            if (!renderer.render(pendingImage)) {
-                waylandSurface.commit();
-            }
-        }
+        applyGeometry(true);
     }
 
     @Override
@@ -204,23 +233,36 @@ public class GNOMEWaylandWindow extends JComponent implements TranslucentWindow 
             return;
         }
 
-        if (changed) {
-            // Update the subsurface position and input region
-            subsurface.setPosition(x, y);
-            updateInputRegion();
-            waylandSurface.commit();
-        }
-
-        // Reassign to a different host if the mascot crossed outputs
-        if (environment != null) {
+        // Reassign to a different host if the mascot crossed outputs. This
+        // must happen before geometry is applied so the subsurface position is
+        // relative to the correct host monitor origin.
+        if (changed && environment != null) {
             environment.reassignWindow(this);
         }
 
-        if (pendingImage != null && renderer.render(pendingImage)) {
-            // rendered and committed
-        } else {
+        if (changed || pendingImage != null) {
+            applyGeometry(pendingImage != null);
+        }
+    }
+
+    /**
+     * Applies the current bounds and input region to the child surface,
+     * optionally rendering the pending image, then commits both the child and
+     * the host (parent) surface so the synchronized subsurface state latches.
+     */
+    private void applyGeometry(boolean render) {
+        if (disposed || subsurface == null || width <= 0 || height <= 0) {
+            return;
+        }
+        Rectangle origin = host.getWorkArea();
+        subsurface.setPosition(x - origin.x, y - origin.y);
+        updateInputRegion();
+
+        boolean rendered = render && pendingImage != null && renderer.render(pendingImage);
+        if (!rendered) {
             waylandSurface.commit();
         }
+        host.commitHost();
     }
 
     @Override
@@ -239,13 +281,15 @@ public class GNOMEWaylandWindow extends JComponent implements TranslucentWindow 
         if (!visible) {
             waylandSurface.attach(null, 0, 0);
             waylandSurface.commit();
+            host.commitHost();
             return;
         }
 
         if (pendingImage != null) {
-            if (!renderer.render(pendingImage)) {
-                waylandSurface.commit();
-            }
+            applyGeometry(true);
+        } else {
+            waylandSurface.commit();
+            host.commitHost();
         }
     }
 
@@ -256,11 +300,17 @@ public class GNOMEWaylandWindow extends JComponent implements TranslucentWindow 
         }
         disposed = true;
         visible = false;
-        host.removeMascot(id);
-        subsurface.destroy();
+        if (environment != null) {
+            environment.unregisterWindow(this);
+        } else {
+            host.removeMascot(id);
+        }
+        if (subsurface != null) {
+            subsurface.destroy();
+            subsurface = null;
+        }
         renderer.dispose();
         waylandSurface.destroy();
-        lib.wl_proxy_destroy(surface);
     }
 
     @Override
@@ -268,13 +318,36 @@ public class GNOMEWaylandWindow extends JComponent implements TranslucentWindow 
         // No-op on Wayland; stacking is handled by subsurface order on the host
     }
 
+    private void setEmptyInputRegion() {
+        Pointer region = compositor.createRegion();
+        if (region != null) {
+            waylandSurface.setInputRegion(region);
+            new WaylandRegion(lib, caller, region).destroy();
+        }
+    }
+
     /**
-     * Updates the input region based on the current image alpha.
-     * Transparent pixels pass clicks through to windows underneath.
+     * Updates the input region based on the current image alpha. Transparent
+     * pixels pass clicks through to windows underneath.
      */
     private void updateInputRegion() {
         BufferedImage image = pendingImage;
         if (image == null) {
+            if (lastInputImage != null) {
+                lastInputImage = null;
+                lastInputWidth = -1;
+                lastInputHeight = -1;
+                setEmptyInputRegion();
+            }
+            return;
+        }
+
+        int regionWidth = Math.min(width, image.getWidth());
+        int regionHeight = Math.min(height, image.getHeight());
+        if (regionWidth <= 0 || regionHeight <= 0) {
+            return;
+        }
+        if (image == lastInputImage && regionWidth == lastInputWidth && regionHeight == lastInputHeight) {
             return;
         }
 
@@ -285,12 +358,12 @@ public class GNOMEWaylandWindow extends JComponent implements TranslucentWindow 
         WaylandRegion wlRegion = new WaylandRegion(lib, caller, region);
 
         // Build horizontal runs of opaque pixels
-        int[] rgb = new int[width];
-        for (int py = 0; py < height; py++) {
+        int[] rgb = new int[regionWidth];
+        for (int py = 0; py < regionHeight; py++) {
             int runStart = -1;
-            image.getRGB(0, py, width, 1, rgb, 0, width);
-            for (int px = 0; px <= width; px++) {
-                boolean opaque = px < width && (rgb[px] >>> 24) != 0;
+            image.getRGB(0, py, regionWidth, 1, rgb, 0, regionWidth);
+            for (int px = 0; px <= regionWidth; px++) {
+                boolean opaque = px < regionWidth && (rgb[px] >>> 24) != 0;
                 if (opaque && runStart < 0) {
                     runStart = px;
                 } else if (!opaque && runStart >= 0) {
@@ -302,7 +375,9 @@ public class GNOMEWaylandWindow extends JComponent implements TranslucentWindow 
 
         waylandSurface.setInputRegion(region);
         wlRegion.destroy();
-        waylandSurface.commit();
+        lastInputImage = image;
+        lastInputWidth = regionWidth;
+        lastInputHeight = regionHeight;
     }
 
     /**
@@ -354,8 +429,7 @@ public class GNOMEWaylandWindow extends JComponent implements TranslucentWindow 
                 break;
         }
 
-        boolean popupTrigger = button == 3
-                && (event == MouseEvent.MOUSE_PRESSED || event == MouseEvent.MOUSE_RELEASED);
+        boolean popupTrigger = button == 3 && event == MouseEvent.MOUSE_PRESSED;
         int clickCount = changed != MouseEvent.NOBUTTON ? 1 : 0;
         MouseEvent mouse = new MouseEvent(
                 this, event, System.currentTimeMillis(), modifiers,
@@ -366,6 +440,16 @@ public class GNOMEWaylandWindow extends JComponent implements TranslucentWindow 
             }
         });
         return true;
+    }
+
+    @Override
+    public boolean isShowing() {
+        return visible && !disposed;
+    }
+
+    @Override
+    public Point getLocationOnScreen() {
+        return new Point(x, y);
     }
 
     public void setWaylandVisible(boolean visible) {

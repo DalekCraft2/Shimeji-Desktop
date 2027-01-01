@@ -100,8 +100,14 @@ public class GNOMEShellEnvironment extends AbstractEnvironment implements Waylan
         if (seat != null) {
             seat.setPointerHandler(this);
         }
+        if (wmBase != null) {
+            wmBase.setPingHandler(wmBase::pong);
+        }
 
-        // Create one host per output
+        // Create one host per output. Register with the GNOME Shell extension
+        // BEFORE initializing/committing the xdg_toplevel so the work area is
+        // known for sizing the host buffer and the extension already knows the
+        // overlay title when Mutter emits window-created.
         for (WaylandOutput output : outputs) {
             Rectangle bounds = output.getBounds();
             if (bounds == null || bounds.width <= 0 || bounds.height <= 0) {
@@ -109,8 +115,8 @@ public class GNOMEShellEnvironment extends AbstractEnvironment implements Waylan
             }
             GNOMEOverlayHost host = new GNOMEOverlayHost(
                     lib, libc, caller, compositor, shm, wmBase, subcompositor, dbus, bounds);
-            host.initialize();
             Rectangle workArea = host.registerWithExtension();
+            host.initialize();
             hostsBySurface.put(host.getSurface(), host);
             hosts.add(host);
             log.info("GNOMEShellEnvironment: host on output {} -> work area {}", bounds, workArea);
@@ -131,14 +137,15 @@ public class GNOMEShellEnvironment extends AbstractEnvironment implements Waylan
     }
 
     private void updateWorkAreaFromSignal(String title, Rectangle area) {
-        // The WorkArea signal includes the overlay title. Find the host whose
-        // mascot owns this overlay title. Since titles are unique per host,
-        // we scan all hosts' mascots.
+        // The WorkArea signal includes the overlay title, which is unique per
+        // host. Update the matching host's work area; AbstractEnvironment's
+        // next tick refreshes the reported work areas.
         for (GNOMEOverlayHost host : hosts) {
-            for (GNOMEWaylandWindow w : host.getMascots()) {
-                // We don't store the overlay title on the window; skip automatic
-                // per-host work area updates from signals. The environment
-                // recomputes work areas on tick from host data.
+            if (host.getTitle().equals(title)) {
+                host.setWorkArea(area);
+                log.debug("GNOMEShellEnvironment: work area for {} updated to {}",
+                        title, area);
+                return;
             }
         }
     }
@@ -171,10 +178,8 @@ public class GNOMEShellEnvironment extends AbstractEnvironment implements Waylan
             log.warn("GNOMEShellEnvironment: no host for mascot at {}", window.getBounds());
             return;
         }
-        // Position relative to the host's monitor origin
-        Rectangle monitor = target.getMonitorBounds();
-        window.setPosition(window.getX() - monitor.x, window.getY() - monitor.y);
         target.addMascot(window.getId(), window);
+        window.setHost(target);
         mascotSurfaces.put(window.getSurface(), window);
         hostsBySurface.put(window.getSurface(), target); // track surface→host too
         log.debug("GNOMEShellEnvironment: registered mascot {} on host {}", window.getId(), target.getWorkArea());
@@ -216,22 +221,13 @@ public class GNOMEShellEnvironment extends AbstractEnvironment implements Waylan
         if (targetHost == null) {
             return;
         }
-        GNOMEOverlayHost currentHost = null;
-        for (GNOMEOverlayHost host : hosts) {
-            if (host.getMascot(window.getId()) != null) {
-                currentHost = host;
-                break;
-            }
-        }
+        GNOMEOverlayHost currentHost = window.getHost();
         if (targetHost != currentHost) {
-            if (currentHost != null) {
-                currentHost.removeMascot(window.getId());
-            }
-            mascotSurfaces.remove(window.getSurface());
-            Rectangle monitor = targetHost.getMonitorBounds();
-            window.setPosition(window.getX() - monitor.x, window.getY() - monitor.y);
+            currentHost.removeMascot(window.getId());
             targetHost.addMascot(window.getId(), window);
             mascotSurfaces.put(window.getSurface(), window);
+            hostsBySurface.put(window.getSurface(), targetHost);
+            window.setHost(targetHost);
             log.debug("GNOMEShellEnvironment: moved mascot {} to host {}", window.getId(), targetHost.getWorkArea());
         }
     }
@@ -268,17 +264,37 @@ public class GNOMEShellEnvironment extends AbstractEnvironment implements Waylan
             return null;
         }
         GNOMEOverlayHost best = null;
-        int bestOverlap = 0;
+        long bestOverlap = 0;
         for (GNOMEOverlayHost host : hosts) {
             Rectangle monitor = host.getMonitorBounds();
             Rectangle intersection = bounds.intersection(monitor);
-            int overlap = intersection.width * intersection.height;
-            if (overlap > bestOverlap) {
-                bestOverlap = overlap;
+            if (!intersection.isEmpty()) {
+                long overlap = (long) intersection.width * intersection.height;
+                if (overlap > bestOverlap) {
+                    bestOverlap = overlap;
+                    best = host;
+                }
+            }
+        }
+        if (best != null) {
+            return best;
+        }
+        // Fallback when bounds are temporarily off-screen (e.g. initial 0,0 or
+        // spawning above the top edge): pick the host whose center is closest.
+        double cx = bounds.getCenterX();
+        double cy = bounds.getCenterY();
+        double bestDistSq = Double.POSITIVE_INFINITY;
+        for (GNOMEOverlayHost host : hosts) {
+            Rectangle monitor = host.getMonitorBounds();
+            double dx = cx - monitor.getCenterX();
+            double dy = cy - monitor.getCenterY();
+            double distSq = dx * dx + dy * dy;
+            if (distSq < bestDistSq) {
+                bestDistSq = distSq;
                 best = host;
             }
         }
-        return best;
+        return best != null ? best : hosts.get(0);
     }
 
     Rectangle getScreenBounds() {
@@ -383,16 +399,8 @@ public class GNOMEShellEnvironment extends AbstractEnvironment implements Waylan
         pointerLocalX = localX;
         pointerLocalY = localY;
         if (focus != null) {
-            int mx = 0, my = 0;
-            for (GNOMEOverlayHost h : hosts) {
-                if (h.getMascot(focus.getId()) != null) {
-                    mx = h.getMonitorBounds().x;
-                    my = h.getMonitorBounds().y;
-                    break;
-                }
-            }
-            pointerGlobalX = mx + focus.getHostX() + localX;
-            pointerGlobalY = my + focus.getHostY() + localY;
+            pointerGlobalX = focus.getX() + localX;
+            pointerGlobalY = focus.getY() + localY;
         } else {
             pointerGlobalX = localX;
             pointerGlobalY = localY;
@@ -420,24 +428,6 @@ public class GNOMEShellEnvironment extends AbstractEnvironment implements Waylan
         return 0;
     }
 
-    private int hostOffsetX(GNOMEWaylandWindow w) {
-        for (GNOMEOverlayHost h : hosts) {
-            if (h.getMascot(w.getId()) != null) {
-                return h.getMonitorBounds().x;
-            }
-        }
-        return 0;
-    }
-
-    private int hostOffsetY(GNOMEWaylandWindow w) {
-        for (GNOMEOverlayHost h : hosts) {
-            if (h.getMascot(w.getId()) != null) {
-                return h.getMonitorBounds().y;
-            }
-        }
-        return 0;
-    }
-
     @Override
     public void enter(int serial, Pointer surface, double sx, double sy) {
         if (disposed) {
@@ -452,10 +442,8 @@ public class GNOMEShellEnvironment extends AbstractEnvironment implements Waylan
         int ly = (int) Math.round(sy);
         updatePointerPosition(w, lx, ly);
         if (capturedWindow != null) {
-            int mx = hostOffsetX(capturedWindow);
-            int my = hostOffsetY(capturedWindow);
-            int tx = pointerGlobalX - capturedWindow.getHostX() - mx;
-            int ty = pointerGlobalY - capturedWindow.getHostY() - my;
+            int tx = pointerGlobalX - capturedWindow.getX();
+            int ty = pointerGlobalY - capturedWindow.getY();
             capturedWindow.input("DRAG", pointerGlobalX, pointerGlobalY, tx, ty, heldButton());
         } else {
             w.input("ENTER", pointerGlobalX, pointerGlobalY, lx, ly, 0);
@@ -494,10 +482,8 @@ public class GNOMEShellEnvironment extends AbstractEnvironment implements Waylan
             tx = lx;
             ty = ly;
         } else {
-            int mx = hostOffsetX(target);
-            int my = hostOffsetY(target);
-            tx = pointerGlobalX - target.getHostX() - mx;
-            ty = pointerGlobalY - target.getHostY() - my;
+            tx = pointerGlobalX - target.getX();
+            ty = pointerGlobalY - target.getY();
         }
         target.input(capturedWindow != null ? "DRAG" : "MOVE",
                 pointerGlobalX, pointerGlobalY, tx, ty, heldButton());
@@ -518,10 +504,8 @@ public class GNOMEShellEnvironment extends AbstractEnvironment implements Waylan
             if (target == null) {
                 return;
             }
-            int mx = hostOffsetX(target);
-            int my = hostOffsetY(target);
-            int lx = pointerGlobalX - target.getHostX() - mx;
-            int ly = pointerGlobalY - target.getHostY() - my;
+            int lx = pointerGlobalX - target.getX();
+            int ly = pointerGlobalY - target.getY();
             boolean accepted = target.input("PRESS", pointerGlobalX, pointerGlobalY, lx, ly, awtButton);
             if (accepted) {
                 pressedButtons |= bit;
@@ -533,10 +517,8 @@ public class GNOMEShellEnvironment extends AbstractEnvironment implements Waylan
             }
             GNOMEWaylandWindow target = capturedWindow != null ? capturedWindow : pointerFocus;
             if (target != null) {
-                int mx = hostOffsetX(target);
-                int my = hostOffsetY(target);
-                int lx = pointerGlobalX - target.getHostX() - mx;
-                int ly = pointerGlobalY - target.getHostY() - my;
+                int lx = pointerGlobalX - target.getX();
+                int ly = pointerGlobalY - target.getY();
                 target.input("RELEASE", pointerGlobalX, pointerGlobalY, lx, ly, awtButton);
             }
             pressedButtons &= ~bit;

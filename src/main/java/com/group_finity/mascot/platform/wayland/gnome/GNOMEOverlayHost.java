@@ -1,15 +1,14 @@
 package com.group_finity.mascot.platform.wayland.gnome;
 
-import com.group_finity.mascot.platform.wayland.WaylandRenderer;
 import com.group_finity.mascot.platform.wayland.jna.WaylandCaller;
 import com.group_finity.mascot.platform.wayland.jna.WaylandLib;
 import com.group_finity.mascot.platform.wayland.jna.WaylandLibc;
 import com.group_finity.mascot.platform.wayland.protocol.WaylandBuffer;
 import com.group_finity.mascot.platform.wayland.protocol.WaylandCompositor;
 import com.group_finity.mascot.platform.wayland.protocol.WaylandConstants;
+import com.group_finity.mascot.platform.wayland.protocol.WaylandRegion;
 import com.group_finity.mascot.platform.wayland.protocol.WaylandShm;
 import com.group_finity.mascot.platform.wayland.protocol.WaylandSubcompositor;
-import com.group_finity.mascot.platform.wayland.protocol.WaylandSubsurface;
 import com.group_finity.mascot.platform.wayland.protocol.WaylandSurface;
 import com.group_finity.mascot.platform.wayland.protocol.WaylandXdgSurface;
 import com.group_finity.mascot.platform.wayland.protocol.WaylandXdgToplevel;
@@ -20,7 +19,6 @@ import org.slf4j.LoggerFactory;
 
 import java.awt.Rectangle;
 import java.util.ArrayList;
-import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -28,7 +26,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * One transparent {@code xdg_toplevel} host window per Wayland output, used by
  * the GNOME Shell backend.
  * <p>
- * The host covers the full monitor and is positioned by the GNOME Shell
+ * The host covers the monitor's work area and is positioned by the GNOME Shell
  * extension over D-Bus. Mascot windows are {@code wl_subsurface} children of
  * the host's {@code wl_surface}, so mascot movement stays inside Wayland
  * without per-frame D-Bus traffic.
@@ -36,8 +34,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * The host surface has an empty input region so clicks on empty areas pass
  * through to windows underneath.
  */
-public class GNOMEOverlayHost implements WaylandXdgWmBase.PingHandler,
-        WaylandXdgSurface.ConfigureHandler,
+public class GNOMEOverlayHost implements WaylandXdgSurface.ConfigureHandler,
         WaylandXdgToplevel.ConfigureHandler,
         WaylandXdgToplevel.CloseHandler {
     private static final Logger log = LoggerFactory.getLogger(GNOMEOverlayHost.class);
@@ -62,13 +59,12 @@ public class GNOMEOverlayHost implements WaylandXdgWmBase.PingHandler,
     private final String title;
     private final String appId;
 
-    private final WaylandRenderer renderer;
     private WaylandBuffer buffer;
 
     private final Map<Integer, GNOMEWaylandWindow> mascots = new ConcurrentHashMap<>();
-    private final List<WaylandSubsurface> subsurfaces = new ArrayList<>();
 
     private volatile boolean configured = false;
+    private volatile boolean mapped = false;
     private volatile boolean visible = false;
     private volatile Rectangle workArea = null;
     private volatile int width = 0;
@@ -117,11 +113,6 @@ public class GNOMEOverlayHost implements WaylandXdgWmBase.PingHandler,
                 WaylandConstants.XDG_TOPLEVEL_VERSION);
         this.xdgToplevel.setHandlers(this, this);
         this.xdgToplevel.addListeners();
-
-        this.renderer = new WaylandRenderer(lib, libc, caller, shm, waylandSurface);
-
-        // Set up ping handler on wm_base
-        wmBase.setPingHandler(this);
     }
 
     private static String makeTitle() {
@@ -136,31 +127,40 @@ public class GNOMEOverlayHost implements WaylandXdgWmBase.PingHandler,
      * Initializes the host: sets title/app ID, creates the transparent buffer,
      * sets an empty input region, and commits to trigger the initial configure.
      */
-    public void initialize() {
+    public synchronized void initialize() {
         xdgToplevel.setTitle(title);
         xdgToplevel.setAppId(appId);
 
-        // Create a transparent buffer covering the full monitor
-        width = Math.max(monitorBounds.width, 1);
-        height = Math.max(monitorBounds.height, 1);
+        // Create a transparent buffer covering the work area (or monitor bounds
+        // if the extension has not yet reported a work area).
+        Rectangle target = getWorkArea();
+        width = Math.max(target.width, 1);
+        height = Math.max(target.height, 1);
         buffer = new WaylandBuffer(lib, libc, caller, shm, width, height);
         // Buffer is zero-filled (transparent ARGB8888), no need to clear
 
-        waylandSurface.attach(buffer.getWlBuffer(), 0, 0);
-        waylandSurface.damage(0, 0, width, height);
-        waylandSurface.commit();
+        // Empty input region on the host: clicks on empty areas pass through
+        // to windows underneath. The region is applied by the next commit.
+        setEmptyInputRegion();
 
-        // Empty input region: empty areas click through
-        Pointer region = compositor.createRegion();
-        if (region != null) {
-            waylandSurface.setInputRegion(region);
-        }
+        // Initial commit without a buffer to trigger the xdg_surface
+        // configure handshake. The buffer and window geometry are attached
+        // after the configure event is acknowledged in onConfigure().
+        waylandSurface.commit();
 
         configured = true;
         visible = true;
 
         log.info("GNOMEOverlayHost: created {} on {}x{} at {},{}",
-                title, width, height, monitorBounds.x, monitorBounds.y);
+                title, width, height, target.x, target.y);
+    }
+
+    private void setEmptyInputRegion() {
+        Pointer region = compositor.createRegion();
+        if (region != null) {
+            waylandSurface.setInputRegion(region);
+            new WaylandRegion(lib, caller, region).destroy();
+        }
     }
 
     /**
@@ -237,10 +237,19 @@ public class GNOMEOverlayHost implements WaylandXdgWmBase.PingHandler,
      * Called when the xdg_surface configure event is received.
      */
     @Override
-    public void onConfigure(int serial, int width, int height) {
+    public synchronized void onConfigure(int serial) {
         configureSerial = serial;
         xdgSurface.ackConfigure(serial);
-        log.debug("GNOMEOverlayHost: xdg_surface configured {}x{} serial={}", width, height, serial);
+        if (!mapped && buffer != null) {
+            // First configure: acknowledge it and attach the transparent
+            // host buffer. All future changes are committed with buffer intact.
+            xdgSurface.setWindowGeometry(0, 0, width, height);
+            waylandSurface.attach(buffer.getWlBuffer(), 0, 0);
+            waylandSurface.damage(0, 0, width, height);
+            waylandSurface.commit();
+            mapped = true;
+        }
+        log.debug("GNOMEOverlayHost: xdg_surface configured serial={}", serial);
     }
 
     /**
@@ -257,14 +266,6 @@ public class GNOMEOverlayHost implements WaylandXdgWmBase.PingHandler,
     @Override
     public void onClose() {
         log.warn("GNOMEOverlayHost: toplevel closed by compositor");
-    }
-
-    /**
-     * Handles xdg_wm_base ping by sending pong.
-     */
-    @Override
-    public void onPing(int serial) {
-        wmBase.pong(serial);
     }
 
     /**
@@ -317,34 +318,74 @@ public class GNOMEOverlayHost implements WaylandXdgWmBase.PingHandler,
     }
 
     /**
-     * Renders the transparent host buffer and commits.
+     * Commits pending state on the host surface. Compulsory after changing a
+     * synchronized child subsurface's position or committing its surface.
      */
-    public void commitHost() {
-        if (buffer != null) {
+    public synchronized void commitHost() {
+        waylandSurface.commit();
+    }
+
+    /**
+     * Returns the unique overlay title registered with the extension.
+     */
+    public String getTitle() {
+        return title;
+    }
+
+    /**
+     * Updates the work area reported for this host by the extension. Resizes
+     * the transparent host buffer if dimensions changed and repositions child
+     * mascot subsurfaces relative to the new work-area origin.
+     */
+    public synchronized void setWorkArea(Rectangle area) {
+        if (area == null) {
+            return;
+        }
+        Rectangle prev = this.workArea;
+        this.workArea = new Rectangle(area);
+        int newWidth = Math.max(area.width, 1);
+        int newHeight = Math.max(area.height, 1);
+
+        boolean sizeChanged = newWidth != width || newHeight != height;
+        boolean originChanged = prev == null || prev.x != area.x || prev.y != area.y;
+
+        if (sizeChanged && mapped) {
+            WaylandBuffer oldBuffer = buffer;
+            width = newWidth;
+            height = newHeight;
+            buffer = new WaylandBuffer(lib, libc, caller, shm, width, height);
+            xdgSurface.setWindowGeometry(0, 0, width, height);
             waylandSurface.attach(buffer.getWlBuffer(), 0, 0);
             waylandSurface.damage(0, 0, width, height);
             waylandSurface.commit();
+            if (oldBuffer != null) {
+                oldBuffer.close();
+            }
+        }
+        if (originChanged) {
+            for (GNOMEWaylandWindow w : mascots.values()) {
+                w.repositionForHostWorkArea();
+            }
         }
     }
 
     public void dispose() {
+        if (dbus != null) {
+            try {
+                dbus.unregister(title);
+            } catch (Throwable ignored) {
+            }
+        }
         for (GNOMEWaylandWindow w : new ArrayList<>(mascots.values())) {
             w.dispose();
         }
         mascots.clear();
-        for (WaylandSubsurface sub : subsurfaces) {
-            sub.destroy();
-        }
-        subsurfaces.clear();
         if (buffer != null) {
             buffer.close();
             buffer = null;
         }
-        renderer.dispose();
         xdgToplevel.destroy();
         xdgSurface.destroy();
-        wmBase.destroy();
         waylandSurface.destroy();
-        lib.wl_proxy_destroy(surface);
     }
 }
