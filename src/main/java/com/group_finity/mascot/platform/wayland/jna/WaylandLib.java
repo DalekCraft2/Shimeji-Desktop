@@ -176,7 +176,10 @@ public interface WaylandLib extends Library {
     static Pointer symbol(String name) {
         try {
             return LIB.getGlobalVariableAddress(name);
-        } catch (Exception e) {
+        } catch (Throwable t) {
+            // Some interface symbols (e.g. xdg_wm_base_interface) are generated
+            // by wayland-scanner into client binaries and are not exported by
+            // libwayland-client itself. Return null so callers can skip them.
             return null;
         }
     }
