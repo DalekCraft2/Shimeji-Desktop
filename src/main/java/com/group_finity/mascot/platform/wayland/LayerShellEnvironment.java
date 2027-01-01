@@ -39,7 +39,6 @@ class LayerShellEnvironment extends AbstractEnvironment implements WaylandPointe
     private final WaylandShm shm;
     private final WaylandLayerShell shell;
     private final java.util.List<WaylandOutput> outputs;
-    private final WaylandSeat seat;
 
     private final Map<Pointer, WaylandTranslucentWindow> windows = new ConcurrentHashMap<>();
     private volatile Point pointerGlobal;
@@ -76,7 +75,6 @@ class LayerShellEnvironment extends AbstractEnvironment implements WaylandPointe
         this.shm = shm;
         this.shell = shell;
         this.outputs = java.util.List.copyOf(outputs);
-        this.seat = seat;
         if (seat != null) {
             seat.setPointerHandler(this);
         }

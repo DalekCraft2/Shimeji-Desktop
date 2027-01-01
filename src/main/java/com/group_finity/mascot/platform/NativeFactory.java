@@ -75,6 +75,9 @@ public abstract class NativeFactory {
                     return;
                 } else if (Platform.isX11()) {
                     instance = new X11NativeFactory();
+                } else {
+                    // I dont see any way this code is reachable, but anyway
+                    instance = new GenericNativeFactory();
                 }
             } else {
                 instance = new GenericNativeFactory();

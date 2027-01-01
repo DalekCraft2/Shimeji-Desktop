@@ -2,8 +2,6 @@ package com.group_finity.mascot.platform.wayland;
 
 import com.group_finity.mascot.platform.wayland.jna.WaylandCaller;
 import com.group_finity.mascot.platform.wayland.jna.WaylandLib;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import com.sun.jna.Callback;
 import com.sun.jna.CallbackReference;
 import com.sun.jna.Memory;
@@ -20,7 +18,6 @@ import java.util.Map;
  * (compositor, shm, layer shell, etc.) and their names/versions.
  */
 public class WaylandRegistryListener {
-    private static final Logger log = LoggerFactory.getLogger(WaylandRegistryListener.class);
 
     final WaylandLib lib;
     final WaylandCaller caller;

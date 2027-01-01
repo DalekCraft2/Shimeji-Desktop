@@ -7,7 +7,6 @@ package com.group_finity.mascot.platform.wayland;
 import com.group_finity.mascot.environment.Environment;
 import com.group_finity.mascot.platform.NativeFactory;
 import com.group_finity.mascot.platform.TranslucentWindow;
-import com.group_finity.mascot.platform.wayland.GNOMEShellEnvironment;
 import com.group_finity.mascot.platform.wayland.gnome.GnomeOverlayClient;
 import com.group_finity.mascot.platform.wayland.jna.WaylandCaller;
 import com.group_finity.mascot.platform.wayland.jna.WaylandLib;
@@ -27,7 +26,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import com.sun.jna.Pointer;
 
-import java.awt.Rectangle;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -412,11 +410,15 @@ public class WaylandNativeFactory extends NativeFactory {
                             GnomeOverlayClient.SERVICE);
                     waylandAvailable = false;
                     disconnectDisplay();
-                } else {
-                    // Layer-shell already succeeded; GNOME backend is optional.
-                    log.warn("WaylandNativeFactory: GNOME Shell extension ({}) is not " +
-                            "available, but layer-shell backend is active. Install the " +
-                            "extension for GNOME-specific features.", GnomeOverlayClient.SERVICE);
+                    java.awt.EventQueue.invokeLater(() -> com.group_finity.mascot.Main.showError("""
+                        GNOME Shell was detected, but the Shimeji Overlay extension is not active.
+
+                        To enable native GNOME Wayland support:
+                        1. Run Shimeji once with: --install-gnome-extension --enable
+                        2. Log out of your GNOME session and log back in so GNOME Shell loads the extension
+                        3. Launch Shimeji again (if needed, verify "Shimeji Overlay" is enabled in GNOME Extensions)
+
+                        Falling back to X11/XWayland for this session."""));
                 }
                 return;
             }

@@ -151,7 +151,7 @@ public final class SessionBus implements AutoCloseable {
 
     private static final class Subscription {
         final int id;
-        final GioLib.Signal callback;
+        final GioLib.Signal callback; // Ignore warning, this is a part of JNA facing code
 
         Subscription(int id, GioLib.Signal callback) {
             this.id = id;

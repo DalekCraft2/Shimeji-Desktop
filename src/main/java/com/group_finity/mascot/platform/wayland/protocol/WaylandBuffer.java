@@ -101,7 +101,7 @@ public class WaylandBuffer implements AutoCloseable {
         // Create a wl_buffer from the pool, then destroy the pool
         WaylandShmPool poolWrapper = new WaylandShmPool(lib, caller, pool);
         Pointer buffer = poolWrapper.createBuffer(0, width, height, stride, FORMAT_ARGB8888);
-        poolWrapper.destroy();
+        poolWrapper.destroy(); // This is the resource release point
 
         if (buffer == null) {
             libc.munmap(pixels, new NativeLong(size));

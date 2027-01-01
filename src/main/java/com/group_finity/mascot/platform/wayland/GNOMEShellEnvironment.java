@@ -2,7 +2,6 @@ package com.group_finity.mascot.platform.wayland;
 
 import com.group_finity.mascot.environment.AbstractEnvironment;
 import com.group_finity.mascot.environment.Area;
-import com.group_finity.mascot.platform.TranslucentWindow;
 import com.group_finity.mascot.platform.wayland.jna.WaylandCaller;
 import com.group_finity.mascot.platform.wayland.jna.WaylandLib;
 import com.group_finity.mascot.platform.wayland.jna.WaylandLibc;
@@ -46,14 +45,7 @@ public class GNOMEShellEnvironment extends AbstractEnvironment implements Waylan
     private static final Logger log = LoggerFactory.getLogger(GNOMEShellEnvironment.class);
 
     private final WaylandLib lib;
-    private final WaylandLibc libc;
-    private final WaylandCaller caller;
     private final Pointer display;
-    private final WaylandCompositor compositor;
-    private final WaylandShm shm;
-    private final WaylandSeat seat;
-    private final WaylandSubcompositor subcompositor;
-    private final WaylandXdgWmBase wmBase;
     private final GnomeOverlayClient dbus;
 
     private final Map<Pointer, GNOMEOverlayHost> hostsBySurface = new ConcurrentHashMap<>();
@@ -87,14 +79,7 @@ public class GNOMEShellEnvironment extends AbstractEnvironment implements Waylan
                           WaylandXdgWmBase wmBase, List<WaylandOutput> outputs,
                           GnomeOverlayClient dbus) {
         this.lib = lib;
-        this.libc = libc;
-        this.caller = caller;
         this.display = display;
-        this.compositor = compositor;
-        this.shm = shm;
-        this.seat = seat;
-        this.subcompositor = subcompositor;
-        this.wmBase = wmBase;
         this.dbus = dbus;
 
         if (seat != null) {
@@ -154,6 +139,9 @@ public class GNOMEShellEnvironment extends AbstractEnvironment implements Waylan
         GNOMEControlsCallback callback = controlsCallback;
         if (callback != null) {
             callback.onControls();
+        } else {
+            // Default handling when no custom controls callback is registered.
+            log.info("GNOME extension requested controls");
         }
     }
 
