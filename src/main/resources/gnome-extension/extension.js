@@ -52,8 +52,8 @@ export default class ShimejiOverlay extends Extension {
 
         // Scan existing windows for any Shimeji overlays that started before
         // the extension was enabled (startup race avoidance).
-        for (const window of global.display.get_window_actors().map(a => a.meta_window)) {
-            this._watchWindow(window);
+        for (const actor of global.get_window_actors()) {
+            this._watchWindow(actor.meta_window);
         }
 
         this._button = new PanelMenu.Button(0.5, 'Shimeji');
@@ -114,13 +114,19 @@ export default class ShimejiOverlay extends Extension {
                 invocation.return_dbus_error(`${SERVICE}.TooManyOverlays`, 'Too many Shimeji windows');
                 return;
             }
-            overlay = {monitor, workArea, window: null, keyboard: false, signals: []};
+            overlay = {title, monitor, workArea, window: null, keyboard: false, signals: []};
             client.overlays.set(title, overlay);
         } else {
+            overlay.title = title;
             overlay.monitor = monitor;
             overlay.workArea = workArea;
             this._place(overlay);
         }
+
+        // The overlay window may already have been created before Register
+        // (or mapped before the extension was enabled). Attach it now if so.
+        if (!overlay.window)
+            this._findWindow(client, overlay);
 
         this._button.show();
         invocation.return_value(new GLib.Variant('(iiii)', workArea));
@@ -161,6 +167,18 @@ export default class ShimejiOverlay extends Extension {
         }
     }
 
+    _findWindow(client, overlay) {
+        for (const actor of global.get_window_actors()) {
+            const window = actor.meta_window;
+            if (!window || window.get_client_type() !== Meta.WindowClientType.WAYLAND)
+                continue;
+            if (window.get_pid() === client.pid && window.get_title() === overlay.title) {
+                this._attach(overlay, window);
+                return;
+            }
+        }
+    }
+
     _attach(overlay, window) {
         overlay.window = window;
         overlay.signals.push(window.connect('shown', () => this._place(overlay)));
@@ -195,11 +213,9 @@ export default class ShimejiOverlay extends Extension {
     }
 
     _place({window, workArea}) {
-        // Place the host on the full monitor bounds so mascots can appear
-        // anywhere on the screen. The work area is reported separately for
-        // floor logic.
         if (window && workArea) {
-            window.move_resize_frame(false, workArea[0], workArea[1], workArea[2], workArea[3]);
+            window.move_resize_frame(false, workArea[0], workArea[1],
+                workArea[2], workArea[3]);
         }
     }
 
