@@ -185,7 +185,7 @@ public final class GnomeOverlayClient implements AutoCloseable {
         }
         try {
             bus.call(SERVICE, PATH, SERVICE, "SetKeyboard",
-                    "(" + GnomeSessionBus.quote(title) + ", " + (enabled ? 1 : 0) + ")", 2000);
+                    "(" + GnomeSessionBus.quote(title) + ", " + enabled + ")", 2000);
         } catch (Throwable t) {
             log.warn("Failed to set keyboard mode for {}", title, t);
         }
@@ -209,14 +209,14 @@ public final class GnomeOverlayClient implements AutoCloseable {
                             }
                             break;
                         case "WorkArea":
-                            try (GnomeSessionBus.Variant name =
-                                     GnomeSessionBus.Variant.child(args, 0)) {
+                            try (GnomeSessionBus.Variant name = GnomeSessionBus.Variant.child(args, 0);
+                                 GnomeSessionBus.Variant vx = GnomeSessionBus.Variant.child(args, 1);
+                                 GnomeSessionBus.Variant vy = GnomeSessionBus.Variant.child(args, 2);
+                                 GnomeSessionBus.Variant vw = GnomeSessionBus.Variant.child(args, 3);
+                                 GnomeSessionBus.Variant vh = GnomeSessionBus.Variant.child(args, 4)) {
                                 String title = name.string();
                                 Rectangle area = new Rectangle(
-                                        GnomeSessionBus.Variant.child(args, 1).integer(),
-                                        GnomeSessionBus.Variant.child(args, 2).integer(),
-                                        GnomeSessionBus.Variant.child(args, 3).integer(),
-                                        GnomeSessionBus.Variant.child(args, 4).integer());
+                                        vx.integer(), vy.integer(), vw.integer(), vh.integer());
                                 registeredOverlays.put(title, area);
                                 for (WorkAreaListener l : workAreaListeners) {
                                     l.onWorkArea(title, area);

@@ -20,9 +20,10 @@ public interface GioLib extends Library {
     GioLib INSTANCE = Native.load("gio-2.0", GioLib.class, Collections.singletonMap(
             Library.OPTION_STRING_ENCODING, "UTF-8"));
 
-    int G_BUS_TYPE_NONE = -1;
-    int G_BUS_TYPE_SYSTEM = 0;
-    int G_BUS_TYPE_SESSION = 1;
+    int G_BUS_TYPE_STARTER = -1;
+    int G_BUS_TYPE_NONE = 0;
+    int G_BUS_TYPE_SYSTEM = 1;
+    int G_BUS_TYPE_SESSION = 2;
     int G_DBUS_CALL_FLAGS_NONE = 0;
     int G_DBUS_SIGNAL_FLAGS_NONE = 0;
 
