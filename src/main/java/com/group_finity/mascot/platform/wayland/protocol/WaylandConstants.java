@@ -205,4 +205,52 @@ public interface WaylandConstants {
 
     /** Alias kept for existing call sites. */
     int WL_PROXY_MARSHAL_FLAG_DEFAULT = WL_MARSHAL_FLAG_DEFAULT;
+
+    // ------------------------------------------------------------------
+    // xdg_shell opcodes (xdg-shell.xml, stable)
+    // ------------------------------------------------------------------
+
+    int XDG_WM_BASE_VERSION            = 1;
+    int XDG_SURFACE_VERSION            = 6;
+    int XDG_TOPLEVEL_VERSION           = 6;
+
+    // xdg_wm_base opcodes
+    int XDG_WM_BASE_DESTROY            = 0;
+    int XDG_WM_BASE_CREATE_POSITIONER  = 1;
+    int XDG_WM_BASE_GET_XDG_SURFACE    = 2;
+    int XDG_WM_BASE_PONG               = 3;
+
+    // xdg_wm_base events
+    int XDG_WM_BASE_PING               = 0;
+
+    // xdg_surface opcodes
+    int XDG_SURFACE_DESTROY            = 0;
+    int XDG_SURFACE_GET_TOPLEVEL       = 1;
+    int XDG_SURFACE_GET_POPUP          = 2;
+    int XDG_SURFACE_SET_WINDOW_GEOMETRY = 3;
+    int XDG_SURFACE_ACK_CONFIGURE      = 4;
+
+    // xdg_surface events
+    int XDG_SURFACE_CONFIGURE          = 0;
+
+    // xdg_toplevel opcodes
+    int XDG_TOPLEVEL_DESTROY           = 0;
+    int XDG_TOPLEVEL_SET_PARENT        = 1;
+    int XDG_TOPLEVEL_SET_TITLE         = 2;
+    int XDG_TOPLEVEL_SET_APP_ID        = 3;
+    int XDG_TOPLEVEL_SHOW_WINDOW_MENU  = 4;
+    int XDG_TOPLEVEL_MOVE              = 5;
+    int XDG_TOPLEVEL_RESIZE            = 6;
+    int XDG_TOPLEVEL_SET_MAX_SIZE      = 7;
+    int XDG_TOPLEVEL_SET_MIN_SIZE      = 8;
+    int XDG_TOPLEVEL_SET_MAXIMIZED     = 9;
+    int XDG_TOPLEVEL_UNSET_MAXIMIZED   = 10;
+    int XDG_TOPLEVEL_SET_FULLSCREEN    = 11;
+    int XDG_TOPLEVEL_UNSET_FULLSCREEN  = 12;
+    int XDG_TOPLEVEL_SET_ACTIVATION_TOKEN = 13;
+    int XDG_TOPLEVEL_SET_MINIMIZED     = 14;
+
+    // xdg_toplevel events
+    int XDG_TOPLEVEL_CONFIGURE         = 0;
+    int XDG_TOPLEVEL_CLOSE             = 1;
 }
