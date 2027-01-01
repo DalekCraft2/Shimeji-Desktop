@@ -378,6 +378,28 @@ public class Main {
             NativeFactory.getInstance().getEnvironment().init();
         }
 
+        // Register GNOME Shell integration callbacks if using the GNOME backend
+        if (NativeFactory.getInstance().getEnvironment()
+                instanceof com.group_finity.mascot.platform.wayland.GNOMEShellEnvironment) {
+            com.group_finity.mascot.platform.wayland.GNOMEShellEnvironment gnomeEnv =
+                    (com.group_finity.mascot.platform.wayland.GNOMEShellEnvironment)
+                            NativeFactory.getInstance().getEnvironment();
+            gnomeEnv.setControlsCallback(() -> {
+                // The GNOME extension requests opening the controls window.
+                // Show the tray menu as the controls UI.
+                java.awt.EventQueue.invokeLater(() -> {
+                    TrayMenu trayMenu = Main.getInstance().getTrayMenu();
+                    // TrayMenu is shown via the tray icon click; here we just
+                    // log the request. Full integration can be added later.
+                    log.info("GNOME extension requested controls");
+                });
+            });
+            gnomeEnv.setMenuEscapeCallback(() -> {
+                // MenuEscape: dismiss active mascot popup. Handled per-mascot
+                // via the Wayland pointer input path in GNOMEShellEnvironment.
+            });
+        }
+
         // Create a mascot for each active image set
         createActiveImageSetMascots();
 

@@ -7,6 +7,8 @@ package com.group_finity.mascot.platform.wayland;
 import com.group_finity.mascot.environment.Environment;
 import com.group_finity.mascot.platform.NativeFactory;
 import com.group_finity.mascot.platform.TranslucentWindow;
+import com.group_finity.mascot.platform.wayland.GNOMEShellEnvironment;
+import com.group_finity.mascot.platform.wayland.gnome.GnomeOverlayClient;
 import com.group_finity.mascot.platform.wayland.jna.WaylandCaller;
 import com.group_finity.mascot.platform.wayland.jna.WaylandLib;
 import com.group_finity.mascot.platform.wayland.jna.WaylandLibc;
@@ -16,12 +18,15 @@ import com.group_finity.mascot.platform.wayland.protocol.WaylandLayerShell;
 import com.group_finity.mascot.platform.wayland.protocol.WaylandOutput;
 import com.group_finity.mascot.platform.wayland.protocol.WaylandSeat;
 import com.group_finity.mascot.platform.wayland.protocol.WaylandShm;
+import com.group_finity.mascot.platform.wayland.protocol.WaylandSubcompositor;
+import com.group_finity.mascot.platform.wayland.protocol.WaylandXdgWmBase;
 import com.group_finity.mascot.platform.wayland.protocol.WlrLayerShellInterfaces;
 import com.group_finity.mascot.platform.wayland.protocol.XdgOutputInterfaces;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import com.sun.jna.Pointer;
 
+import java.awt.Rectangle;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -29,6 +34,16 @@ import java.util.List;
  * An implementation of {@link NativeFactory} that supports accessing the
  * Wayland native environment and creating translucent windows that are
  * specialized for Wayland compositors.
+ * <p>
+ * Two backends are supported:
+ * <ul>
+ *   <li>Layer shell ({@code zwlr_layer_shell_v1}): used when available
+ *       (KDE Wayland, Sway, wlroots-based compositors).</li>
+ *   <li>GNOME Shell ({@code xdg_shell} + Shimeji Overlay extension): used when
+ *       layer shell is unavailable but {@code xdg_wm_base}, {@code wl_subcompositor},
+ *       and the GNOME extension D-Bus service are present.</li>
+ * </ul>
+ * X11 remains the fallback when no Wayland backend is available.
  *
  * @author asdfman
  */
@@ -49,7 +64,8 @@ public class WaylandNativeFactory extends NativeFactory {
 
     /**
      * Constructor: Attempt to open a Wayland connection, discover and bind the required
-     * globals (compositor, shm, layer shell), and initialize the environment on top of that.
+     * globals (compositor, shm), and initialize the environment on top of that.
+     * Tries the layer-shell backend first, then the GNOME Shell backend.
      * If any step fails, {@link #waylandAvailable()} will return {@code false}.
      */
     public WaylandNativeFactory() {
@@ -69,6 +85,9 @@ public class WaylandNativeFactory extends NativeFactory {
         Pointer xdgOutputManager = null;
         int xdgOutputManagerVersion = 0;
         List<WaylandOutput> outputs = new ArrayList<>();
+        WaylandSubcompositor subcompositor = null;
+        WaylandXdgWmBase wmBase = null;
+        GnomeOverlayClient dbus = null;
 
         try {
             log.info("WaylandNativeFactory: connecting to Wayland display {}...",
@@ -117,10 +136,10 @@ public class WaylandNativeFactory extends NativeFactory {
             WaylandRegistryListener.Global shmGlobal = listener.getGlobal("wl_shm");
             WaylandRegistryListener.Global shellGlobal = listener.getGlobal("zwlr_layer_shell_v1");
 
-            if (compGlobal == null || shmGlobal == null || shellGlobal == null) {
+            if (compGlobal == null || shmGlobal == null) {
                 log.warn("WaylandNativeFactory: missing required globals " +
-                                "(wl_compositor={}, wl_shm={}, zwlr_layer_shell_v1={})",
-                        compGlobal, shmGlobal, shellGlobal);
+                                "(wl_compositor={}, wl_shm={})",
+                        compGlobal, shmGlobal);
                 listener.stop();
                 lib.wl_proxy_destroy(registryProxy);
                 lib.wl_display_disconnect(display);
@@ -154,20 +173,16 @@ public class WaylandNativeFactory extends NativeFactory {
             }
             shm = new WaylandShm(lib, caller, shmProxy);
 
-            // Bind zwlr_layer_shell_v1 (interface struct constructed in native memory)
-            Pointer shellProxy = bindGlobal(caller, registryProxy,
-                    WlrLayerShellInterfaces.LAYER_SHELL, shellGlobal,
-                    Math.min(shellGlobal.version, WaylandConstants.ZWLR_LAYER_SHELL_V1_VERSION));
-            if (shellProxy == null) {
-                log.warn("WaylandNativeFactory: zwlr_layer_shell_v1 bind failed");
-                shm.destroy();
-                compositor.destroy();
-                listener.stop();
-                lib.wl_proxy_destroy(registryProxy);
-                lib.wl_display_disconnect(display);
-                return;
+            // Bind zwlr_layer_shell_v1 if available (layer-shell backend).
+            if (shellGlobal != null) {
+                Pointer shellIface = WlrLayerShellInterfaces.LAYER_SHELL;
+                int shellVersion = Math.min(shellGlobal.version, WaylandConstants.ZWLR_LAYER_SHELL_V1_VERSION);
+                Pointer shellProxy = bindGlobal(caller, registryProxy,
+                        shellIface, shellGlobal, shellVersion);
+                if (shellProxy != null) {
+                    shell = new WaylandLayerShell(lib, caller, shellProxy);
+                }
             }
-            shell = new WaylandLayerShell(lib, caller, shellProxy);
 
             // Bind wl_seat and listen for pointer capability.
             WaylandRegistryListener.Global seatGlobal = listener.getGlobal("wl_seat");
@@ -184,8 +199,7 @@ public class WaylandNativeFactory extends NativeFactory {
                 }
             }
 
-            // Bind zxdg_output_manager_v1, if exposed, to obtain logical output
-            // geometry in compositor coordinates (scaling/fractional scaling aware).
+            // Bind zxdg_output_manager_v1, if exposed.
             WaylandRegistryListener.Global xdgManagerGlobal =
                     listener.getGlobal("zxdg_output_manager_v1");
             if (xdgManagerGlobal != null) {
@@ -193,6 +207,39 @@ public class WaylandNativeFactory extends NativeFactory {
                         WaylandConstants.ZXDG_OUTPUT_MANAGER_V1_VERSION);
                 xdgOutputManager = bindGlobal(caller, registryProxy,
                         XdgOutputInterfaces.MANAGER, xdgManagerGlobal, xdgOutputManagerVersion);
+            }
+
+            // Bind wl_subcompositor, needed by the GNOME backend.
+            WaylandRegistryListener.Global subcompositorGlobal =
+                    listener.getGlobal("wl_subcompositor");
+            if (subcompositorGlobal != null) {
+                Pointer subIface = WaylandLib.symbol("wl_subcompositor_interface");
+                if (subIface != null) {
+                    int subVersion = Math.min(subcompositorGlobal.version,
+                            WaylandConstants.WL_SUBCOMPOSITOR_VERSION);
+                    Pointer subProxy = bindGlobal(caller, registryProxy,
+                            subIface, subcompositorGlobal, subVersion);
+                    if (subProxy != null) {
+                        subcompositor = new WaylandSubcompositor(lib, caller, subProxy);
+                    }
+                }
+            }
+
+            // Bind xdg_wm_base, needed by the GNOME backend.
+            WaylandRegistryListener.Global wmBaseGlobal =
+                    listener.getGlobal("xdg_wm_base");
+            if (wmBaseGlobal != null) {
+                Pointer wmBaseIface = WaylandLib.symbol("xdg_wm_base_interface");
+                if (wmBaseIface != null) {
+                    int wmBaseVersion = Math.min(wmBaseGlobal.version,
+                            WaylandConstants.XDG_WM_BASE_VERSION);
+                    Pointer wmBaseProxy = bindGlobal(caller, registryProxy,
+                            wmBaseIface, wmBaseGlobal, wmBaseVersion);
+                    if (wmBaseProxy != null) {
+                        wmBase = new WaylandXdgWmBase(lib, caller, wmBaseProxy, wmBaseVersion);
+                        wmBase.addPingListener();
+                    }
+                }
             }
 
             // Bind every wl_output global and subscribe to its properties.
@@ -224,15 +271,53 @@ public class WaylandNativeFactory extends NativeFactory {
             listener.stop();
             lib.wl_proxy_destroy(registryProxy);
 
-            LayerShellEnvironment env = new LayerShellEnvironment(
-                    lib, libc, caller, display, compositor, shm, shell, outputs, seat);
-            env.startEventLoop();
-            environment = env;
-            waylandAvailable = true;
+            // Probe for the GNOME extension D-Bus service (only if xdg-shell is available).
+            if (wmBase != null && subcompositor != null) {
+                dbus = GnomeOverlayClient.connect();
+                if (dbus == null) {
+                    log.info("WaylandNativeFactory: GNOME extension service not found; " +
+                            "GNOME backend unavailable");
+                } else {
+                    log.info("WaylandNativeFactory: GNOME extension service found");
+                }
+            }
+
+            // Prefer layer-shell when available (works on most compositors).
+            if (shell != null) {
+                LayerShellEnvironment env = new LayerShellEnvironment(
+                        lib, libc, caller, display, compositor, shm, shell, outputs, seat);
+                env.startEventLoop();
+                environment = env;
+                waylandAvailable = true;
+                log.info("WaylandNativeFactory: Wayland layer-shell backend initialized successfully");
+            }
+            // GNOME Shell backend: requires xdg_wm_base + wl_subcompositor + D-Bus service
+            else if (wmBase != null && subcompositor != null && dbus != null) {
+                GNOMEShellEnvironment env = new GNOMEShellEnvironment(
+                        lib, libc, caller, display, compositor, shm, seat, subcompositor,
+                        wmBase, outputs, dbus);
+                env.init();
+                environment = env;
+                waylandAvailable = true;
+                log.info("WaylandNativeFactory: GNOME Shell backend initialized successfully");
+            } else {
+                log.warn("WaylandNativeFactory: neither layer-shell nor GNOME backend available");
+                if (dbus != null) {
+                    dbus.close();
+                }
+                lib.wl_display_disconnect(display);
+                return;
+            }
 
             log.info("WaylandNativeFactory: Wayland initialized successfully");
         } catch (Throwable t) {
             log.error("WaylandNativeFactory: fatal error during initialization", t);
+            if (dbus != null) {
+                try {
+                    dbus.close();
+                } catch (Throwable ignored) {
+                }
+            }
             if (display != null) {
                 try {
                     lib.wl_display_disconnect(display);
@@ -289,7 +374,13 @@ public class WaylandNativeFactory extends NativeFactory {
             log.warn("WaylandNativeFactory: newTranslucentWindow called but Wayland is not available");
             return null;
         }
-        LayerShellEnvironment env = (LayerShellEnvironment) environment;
-        return new WaylandTranslucentWindow(env);
+        if (environment instanceof LayerShellEnvironment) {
+            LayerShellEnvironment env = (LayerShellEnvironment) environment;
+            return new WaylandTranslucentWindow(env);
+        } else if (environment instanceof GNOMEShellEnvironment) {
+            GNOMEShellEnvironment env = (GNOMEShellEnvironment) environment;
+            return env.createMascotWindow();
+        }
+        return null;
     }
 }
