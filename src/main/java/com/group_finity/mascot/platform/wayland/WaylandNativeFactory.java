@@ -56,6 +56,14 @@ public class WaylandNativeFactory extends NativeFactory {
     private boolean waylandAvailable = false;
 
     /**
+     * Whether GNOME Shell was detected ({@code xdg_wm_base} + {@code wl_subcompositor}
+     * present) but the Shimeji Overlay extension D-Bus service is not available.
+     * Set during construction so {@link Main} can inform the user before falling
+     * back to X11.
+     */
+    private static volatile boolean gnomeShellDetectedButExtensionMissing = false;
+
+    /**
      * The Wayland environment instance, or {@code null} if Wayland is unavailable.
      *
      * @see #getEnvironment()
@@ -273,12 +281,20 @@ public class WaylandNativeFactory extends NativeFactory {
 
             // Probe for the GNOME extension D-Bus service (only if xdg-shell is available).
             if (wmBase != null && subcompositor != null) {
+                // xdg_wm_base + wl_subcompositor indicates a GNOME Shell (or compatible)
+                // compositor. If the extension service is absent, tell the user to install it.
                 dbus = GnomeOverlayClient.connect();
                 if (dbus == null) {
-                    log.info("WaylandNativeFactory: GNOME extension service not found; " +
-                            "GNOME backend unavailable");
+                    gnomeShellDetectedButExtensionMissing = true;
+                    log.warn("WaylandNativeFactory: GNOME Shell detected (xdg_wm_base + " +
+                            "wl_subcompositor present) but the Shimeji Overlay extension " +
+                            "D-Bus service ({}) is not available. Install the extension " +
+                            "(shimeji-overlay@group-finity) and enable it in GNOME Extensions, " +
+                            "then restart the session. Falling back to X11.",
+                            GnomeOverlayClient.SERVICE);
                 } else {
                     log.info("WaylandNativeFactory: GNOME extension service found");
+                    gnomeShellDetectedButExtensionMissing = false;
                 }
             }
 
@@ -366,6 +382,17 @@ public class WaylandNativeFactory extends NativeFactory {
     @Override
     public Environment getEnvironment() {
         return environment;
+    }
+
+    /**
+     * Whether GNOME Shell was detected but the Shimeji Overlay extension D-Bus
+     * service is not available. Callers (e.g. {@link Main}) can use this to
+     * inform the user to install the extension before falling back to X11.
+     *
+     * @return {@code true} if GNOME Shell was detected but the extension is missing
+     */
+    public static boolean gnomeExtensionMissing() {
+        return gnomeShellDetectedButExtensionMissing;
     }
 
     @Override
