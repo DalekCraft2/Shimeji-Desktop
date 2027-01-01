@@ -441,16 +441,14 @@ public class Main {
         if (com.group_finity.mascot.platform.wayland.WaylandNativeFactory.gnomeExtensionMissing()) {
             java.awt.EventQueue.invokeLater(() -> {
                 Main.showError("""
-                    GNOME Shell detected, but the Shimeji Overlay extension is not installed.
+                    GNOME Shell was detected, but the Shimeji Overlay extension is not active.
 
-                    To use mascots on GNOME Wayland:
-                    1. Install the extension: run the GnomeExtensionInstaller class,
-                       or copy src/main/resources/gnome-extension/ to
-                       ~/.local/share/gnome-shell/extensions/shimeji-overlay@group-finity/
-                    2. Log out/in (or restart GNOME Shell)
-                    3. Enable "Shimeji Overlay" in GNOME Extensions
+                    To enable native GNOME Wayland support:
+                    1. Run Shimeji once with: --install-gnome-extension --enable
+                    2. Log out of your GNOME session and log back in so GNOME Shell loads the extension
+                    3. Launch Shimeji again (if needed, verify "Shimeji Overlay" is enabled in GNOME Extensions)
 
-                    Falling back to the X11 backend.""");
+                    Falling back to X11/XWayland for this session.""");
             });
         }
 
