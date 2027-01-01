@@ -54,6 +54,14 @@ public final class WaylandCaller {
     }
 
     /**
+     * Returns the wl_display proxy this caller flushes after each request, or
+     * {@code null} if none has been set.
+     */
+    public Pointer getDisplay() {
+        return display;
+    }
+
+    /**
      * Calls a Wayland proxy method with the default marshal flags.
      *
      * @param object  the proxy object

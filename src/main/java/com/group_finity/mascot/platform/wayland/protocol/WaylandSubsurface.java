@@ -84,10 +84,14 @@ public class WaylandSubsurface {
     }
 
     /**
-     * Destroys the subsurface proxy.
+     * Destroys the subsurface role and releases its proxy.
      */
     public void destroy() {
-        lib.wl_proxy_destroy(subsurface);
+        caller.callWithFlags(subsurface,
+                WaylandConstants.WL_SUBSURFACE_DESTROY,
+                null,
+                lib.wl_proxy_get_version(subsurface),
+                WaylandConstants.WL_MARSHAL_FLAG_DESTROY);
     }
 
     public Pointer getProxy() {

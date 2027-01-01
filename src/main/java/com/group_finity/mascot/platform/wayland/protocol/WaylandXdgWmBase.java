@@ -108,10 +108,14 @@ public class WaylandXdgWmBase {
     }
 
     /**
-     * Destroys the wm base proxy.
+     * Destroys the wm base object.
      */
     public void destroy() {
-        lib.wl_proxy_destroy(wmBase);
+        caller.callWithFlags(wmBase,
+                WaylandConstants.XDG_WM_BASE_DESTROY,
+                null,
+                lib.wl_proxy_get_version(wmBase),
+                WaylandConstants.WL_MARSHAL_FLAG_DESTROY);
     }
 
     public Pointer getProxy() {

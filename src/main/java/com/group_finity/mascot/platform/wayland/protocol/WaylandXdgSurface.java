@@ -21,11 +21,11 @@ public class WaylandXdgSurface {
     private static final Logger log = LoggerFactory.getLogger(WaylandXdgSurface.class);
 
     public interface ConfigureHandler {
-        void onConfigure(int serial, int width, int height);
+        void onConfigure(int serial);
     }
 
     public interface ConfigureCallback extends Callback {
-        void configure(Pointer data, Pointer xdgSurface, int serial, int width, int height);
+        void configure(Pointer data, Pointer xdgSurface, int serial);
     }
 
     private final WaylandLib lib;
@@ -57,12 +57,11 @@ public class WaylandXdgSurface {
     public void addConfigureListener() {
         configureCallback = new ConfigureCallback() {
             @Override
-            public void configure(Pointer data, Pointer xdgSurfacePtr, int serial,
-                                  int width, int height) {
+            public void configure(Pointer data, Pointer xdgSurfacePtr, int serial) {
                 ConfigureHandler h = configureHandler;
                 if (h != null) {
                     try {
-                        h.onConfigure(serial, width, height);
+                        h.onConfigure(serial);
                     } catch (Throwable t) {
                         log.warn("Error handling xdg_surface configure", t);
                     }

@@ -210,7 +210,7 @@ public interface WaylandConstants {
     // xdg_shell opcodes (xdg-shell.xml, stable)
     // ------------------------------------------------------------------
 
-    int XDG_WM_BASE_VERSION            = 1;
+    int XDG_WM_BASE_VERSION            = 6;
     int XDG_SURFACE_VERSION            = 6;
     int XDG_TOPLEVEL_VERSION           = 6;
 
@@ -247,10 +247,11 @@ public interface WaylandConstants {
     int XDG_TOPLEVEL_UNSET_MAXIMIZED   = 10;
     int XDG_TOPLEVEL_SET_FULLSCREEN    = 11;
     int XDG_TOPLEVEL_UNSET_FULLSCREEN  = 12;
-    int XDG_TOPLEVEL_SET_ACTIVATION_TOKEN = 13;
-    int XDG_TOPLEVEL_SET_MINIMIZED     = 14;
+    int XDG_TOPLEVEL_SET_MINIMIZED     = 13;
 
     // xdg_toplevel events
     int XDG_TOPLEVEL_CONFIGURE         = 0;
     int XDG_TOPLEVEL_CLOSE             = 1;
+    int XDG_TOPLEVEL_CONFIGURE_BOUNDS  = 2;
+    int XDG_TOPLEVEL_WM_CAPABILITIES   = 3;
 }

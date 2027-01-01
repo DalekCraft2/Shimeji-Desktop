@@ -21,7 +21,7 @@ import java.util.List;
  * arrays as the generated C protocol code.
  * <p>
  * Only the interfaces and messages used by Shimeji are described:
- * {@code xdg_wm_base} (version 1), {@code xdg_surface} (version 6), and
+ * {@code xdg_wm_base} (version 6), {@code xdg_surface} (version 6), and
  * {@code xdg_toplevel} (version 6).
  */
 public final class XdgShellInterfaces {
@@ -70,7 +70,7 @@ public final class XdgShellInterfaces {
         }
     }
 
-    /** {@code xdg_wm_base_interface} (version 1). */
+    /** {@code xdg_wm_base_interface} (version 6). */
     public static final Pointer XDG_WM_BASE;
 
     /** {@code xdg_surface_interface} (version 6). */
@@ -81,63 +81,90 @@ public final class XdgShellInterfaces {
 
     static {
         Pointer wlSurface = require(WaylandLib.symbol("wl_surface_interface"));
+        Pointer wlSeat = require(WaylandLib.symbol("wl_seat_interface"));
+        Pointer wlOutput = require(WaylandLib.symbol("wl_output_interface"));
 
-        // xdg_wm_base
+        // Allocate the interface structs first so that messages can refer to
+        // interfaces that are declared later (including self-references).
+        WlInterface wmBase = new WlInterface();
+        WlInterface surface = new WlInterface();
+        WlInterface toplevel = new WlInterface();
+        WlInterface positioner = new WlInterface();
+        WlInterface popup = new WlInterface();
+        KEEPALIVE.add(wmBase);
+        KEEPALIVE.add(surface);
+        KEEPALIVE.add(toplevel);
+        KEEPALIVE.add(positioner);
+        KEEPALIVE.add(popup);
+
+        Pointer wmBasePtr = wmBase.getPointer();
+        Pointer surfacePtr = surface.getPointer();
+        Pointer toplevelPtr = toplevel.getPointer();
+        Pointer positionerPtr = positioner.getPointer();
+        Pointer popupPtr = popup.getPointer();
+
+        // Placeholder interfaces referenced only by unused request types.
+        writeInterface(positioner, "xdg_positioner", 6, new Msg[0], new Msg[0]);
+        writeInterface(popup, "xdg_popup", 6, new Msg[0], new Msg[0]);
+
+        // xdg_wm_base (version 6)
         Msg[] wmBaseRequests = {
                 new Msg("destroy", ""),
-                new Msg("create_positioner", "n"),
-                new Msg("get_xdg_surface", "no", wlSurface),
-                new Msg("pong", "u"),
+                new Msg("create_positioner", "n", positionerPtr),
+                new Msg("get_xdg_surface", "no", surfacePtr, wlSurface),
+                new Msg("pong", "u", (Pointer) null),
         };
         Msg[] wmBaseEvents = {
                 new Msg("ping", "u", (Pointer) null),
         };
-        XDG_WM_BASE = buildInterface("xdg_wm_base", 1,
-                wmBaseRequests, wmBaseEvents);
+        writeInterface(wmBase, "xdg_wm_base", 6, wmBaseRequests, wmBaseEvents);
 
-        // xdg_surface
+        // xdg_surface (version 6)
         Msg[] surfaceRequests = {
                 new Msg("destroy", ""),
-                new Msg("get_toplevel", "n"),
-                new Msg("get_popup", "noo", wlSurface, (Pointer) null),
+                new Msg("get_toplevel", "n", toplevelPtr),
+                new Msg("get_popup", "n?oo", popupPtr, surfacePtr, positionerPtr),
                 new Msg("set_window_geometry", "iiii",
                         (Pointer) null, (Pointer) null, (Pointer) null, (Pointer) null),
-                new Msg("ack_configure", "u"),
+                new Msg("ack_configure", "u", (Pointer) null),
         };
         Msg[] surfaceEvents = {
-                new Msg("configure", "uu",
-                        (Pointer) null, (Pointer) null),
+                new Msg("configure", "u", (Pointer) null),
         };
-        XDG_SURFACE = buildInterface("xdg_surface", 6,
-                surfaceRequests, surfaceEvents);
+        writeInterface(surface, "xdg_surface", 6, surfaceRequests, surfaceEvents);
 
-        // xdg_toplevel
+        // xdg_toplevel (version 6)
         Msg[] toplevelRequests = {
                 new Msg("destroy", ""),
-                new Msg("set_parent", "o", (Pointer) null),
+                new Msg("set_parent", "?o", toplevelPtr),
                 new Msg("set_title", "s", (Pointer) null),
                 new Msg("set_app_id", "s", (Pointer) null),
                 new Msg("show_window_menu", "ouii",
-                        (Pointer) null, (Pointer) null, (Pointer) null, (Pointer) null),
-                new Msg("move", "ou", (Pointer) null, (Pointer) null),
-                new Msg("resize", "ouuuu",
-                        (Pointer) null, (Pointer) null, (Pointer) null, (Pointer) null),
-                new Msg("set_max_size", "uu", (Pointer) null, (Pointer) null),
-                new Msg("set_min_size", "uu", (Pointer) null, (Pointer) null),
+                        wlSeat, (Pointer) null, (Pointer) null, (Pointer) null),
+                new Msg("move", "ou",
+                        wlSeat, (Pointer) null),
+                new Msg("resize", "ouu",
+                        wlSeat, (Pointer) null, (Pointer) null),
+                new Msg("set_max_size", "ii", (Pointer) null, (Pointer) null),
+                new Msg("set_min_size", "ii", (Pointer) null, (Pointer) null),
                 new Msg("set_maximized", ""),
                 new Msg("unset_maximized", ""),
-                new Msg("set_fullscreen", "o", (Pointer) null),
+                new Msg("set_fullscreen", "?o", wlOutput),
                 new Msg("unset_fullscreen", ""),
-                new Msg("set_activation_token", "s", (Pointer) null),
                 new Msg("set_minimized", ""),
         };
         Msg[] toplevelEvents = {
-                new Msg("configure", "uu",
-                        (Pointer) null, (Pointer) null),
+                new Msg("configure", "iia",
+                        (Pointer) null, (Pointer) null, (Pointer) null),
                 new Msg("close", ""),
+                new Msg("configure_bounds", "ii", (Pointer) null, (Pointer) null),
+                new Msg("wm_capabilities", "a", (Pointer) null),
         };
-        XDG_TOPLEVEL = buildInterface("xdg_toplevel", 6,
-                toplevelRequests, toplevelEvents);
+        writeInterface(toplevel, "xdg_toplevel", 6, toplevelRequests, toplevelEvents);
+
+        XDG_WM_BASE = wmBasePtr;
+        XDG_SURFACE = surfacePtr;
+        XDG_TOPLEVEL = toplevelPtr;
     }
 
     private static Pointer require(Pointer p) {
@@ -190,16 +217,14 @@ public final class XdgShellInterfaces {
         return array;
     }
 
-    private static Pointer buildInterface(String name, int version, Msg[] methods, Msg[] events) {
-        WlInterface iface = new WlInterface();
+    private static void writeInterface(WlInterface iface, String name, int version,
+                                       Msg[] methods, Msg[] events) {
         iface.name = cstring(name);
         iface.version = version;
-        iface.methodCount = methods.length;
+        iface.methodCount = methods == null ? 0 : methods.length;
         iface.methods = buildMessages(methods);
         iface.eventCount = events == null ? 0 : events.length;
         iface.events = buildMessages(events);
         iface.write();
-        KEEPALIVE.add(iface);
-        return iface.getPointer();
     }
 }

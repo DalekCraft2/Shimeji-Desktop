@@ -28,11 +28,19 @@ public class WaylandXdgToplevel {
     }
 
     public interface ConfigureCallback extends Callback {
-        void configure(Pointer data, Pointer toplevel, int width, int height, int states);
+        void configure(Pointer data, Pointer toplevel, int width, int height, Pointer states);
     }
 
     public interface CloseCallback extends Callback {
         void close(Pointer data, Pointer toplevel);
+    }
+
+    public interface ConfigureBoundsCallback extends Callback {
+        void configureBounds(Pointer data, Pointer toplevel, int width, int height);
+    }
+
+    public interface WmCapabilitiesCallback extends Callback {
+        void wmCapabilities(Pointer data, Pointer toplevel, Pointer capabilities);
     }
 
     private final WaylandLib lib;
@@ -42,6 +50,8 @@ public class WaylandXdgToplevel {
 
     private ConfigureCallback configureCallback;
     private CloseCallback closeCallback;
+    private ConfigureBoundsCallback configureBoundsCallback;
+    private WmCapabilitiesCallback wmCapabilitiesCallback;
     private Memory listenerMemory;
 
     private ConfigureHandler configureHandler;
@@ -69,11 +79,11 @@ public class WaylandXdgToplevel {
         configureCallback = new ConfigureCallback() {
             @Override
             public void configure(Pointer data, Pointer toplevelPtr, int width,
-                                  int height, int states) {
+                                  int height, Pointer states) {
                 ConfigureHandler h = configureHandler;
                 if (h != null) {
                     try {
-                        h.onConfigure(width, height, new int[]{states});
+                        h.onConfigure(width, height, parseStates(states));
                     } catch (Throwable t) {
                         log.warn("Error handling xdg_toplevel configure", t);
                     }
@@ -93,17 +103,54 @@ public class WaylandXdgToplevel {
                 }
             }
         };
+        configureBoundsCallback = new ConfigureBoundsCallback() {
+            @Override
+            public void configureBounds(Pointer data, Pointer toplevelPtr,
+                                        int width, int height) {
+                log.debug("xdg_toplevel configure_bounds {}x{}", width, height);
+            }
+        };
+        wmCapabilitiesCallback = new WmCapabilitiesCallback() {
+            @Override
+            public void wmCapabilities(Pointer data, Pointer toplevelPtr, Pointer capabilities) {
+                log.debug("xdg_toplevel wm_capabilities");
+            }
+        };
 
-        listenerMemory = new Memory(2L * Native.POINTER_SIZE);
+        listenerMemory = new Memory(4L * Native.POINTER_SIZE);
         listenerMemory.setPointer(0, CallbackReference.getFunctionPointer(configureCallback));
         listenerMemory.setPointer(Native.POINTER_SIZE,
                 CallbackReference.getFunctionPointer(closeCallback));
+        listenerMemory.setPointer(2L * Native.POINTER_SIZE,
+                CallbackReference.getFunctionPointer(configureBoundsCallback));
+        listenerMemory.setPointer(3L * Native.POINTER_SIZE,
+                CallbackReference.getFunctionPointer(wmCapabilitiesCallback));
 
         int result = lib.wl_proxy_add_listener(toplevel, listenerMemory, null);
         if (result != 0) {
             throw new IllegalStateException(
                     "wl_proxy_add_listener failed for xdg_toplevel (result=" + result + ")");
         }
+    }
+
+    /**
+     * Reads the {@code enum wl_output_transform} / {@code xdg_toplevel_state}
+     * values out of a Wayland {@code struct wl_array} of 32-bit integers.
+     */
+    private static int[] parseStates(Pointer states) {
+        if (states == null) {
+            return new int[0];
+        }
+        long byteSize = Native.SIZE_T_SIZE == 8
+                ? states.getLong(0)
+                : states.getInt(0) & 0xffffffffL;
+        Pointer data = states.getPointer(2L * Native.SIZE_T_SIZE);
+        int count = (int) (byteSize / 4L);
+        int[] result = new int[count];
+        if (count > 0 && data != null) {
+            data.read(0, result, 0, count);
+        }
+        return result;
     }
 
     /**
